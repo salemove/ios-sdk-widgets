@@ -40,8 +40,8 @@ let package = Package(
         ),
         .binaryTarget(
             name: "GliaWidgetsSDKXcf",
-            url: "https://github.com/salemove/ios-sdk-widgets/releases/download/3.5.9/GliaWidgetsXcf.xcframework.zip",
-            checksum: "ae9669747c5e6a098f88bb8cd620bbf0a53b5a0e423620be32fd5bad4a618cf4"
+            url: "https://github.com/salemove/ios-sdk-widgets/releases/download/3.6.0/GliaWidgetsXcf.xcframework.zip",
+            checksum: "0f16b93e19297452fd7f40f428cbac062427101792da65b91f31fea088ad7dc2"
         ),
         .binaryTarget(
             name: "GliaOpenTelemetry",
