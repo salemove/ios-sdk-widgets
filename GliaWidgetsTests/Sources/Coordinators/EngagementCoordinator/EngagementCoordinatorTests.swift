@@ -130,10 +130,10 @@ final class EngagementCoordinatorTests: XCTestCase {
         var alertLog = CoreSdkClient.Logger.mock
         alertLog.prefixedClosure = { _ in alertLog }
         alertLog.infoClosure = { message, _, _, _ in alertLogMessages.append("\(message)") }
-        var errorLogMessages: [String] = []
+        var warningLogMessages: [String] = []
         var coordinatorLog = CoreSdkClient.Logger.mock
         coordinatorLog.prefixedClosure = { _ in coordinatorLog }
-        coordinatorLog.errorClosure = { message, _, _, _ in errorLogMessages.append("\(message)") }
+        coordinatorLog.warningClosure = { message, _, _, _ in warningLogMessages.append("\(message)") }
         coordinator = createCoordinator(
             with: .direct(kind: .chat),
             environment: .mock(
@@ -158,11 +158,11 @@ final class EngagementCoordinatorTests: XCTestCase {
         let surveyViewController = try XCTUnwrap(coordinator.gliaPresenter.topMostViewController as? Survey.ViewController)
 
         await surveyViewController.props.submit(surveyViewController.props)
-        await waitUntil { !errorLogMessages.isEmpty }
+        await waitUntil { !warningLogMessages.isEmpty }
 
         XCTAssertEqual(submitCount, 1)
         XCTAssertEqual(alertLogMessages, [])
-        XCTAssertEqual(errorLogMessages, ["Submitting survey answers failed: Submit failed"])
+        XCTAssertEqual(warningLogMessages, ["Submitting survey answers failed: Submit failed"])
     }
 
     func test_endChatWithoutSurvey() throws {
