@@ -310,7 +310,7 @@ extension EngagementCoordinator {
                         try await environment.submitSurveyAnswer(answers, surveyId, engagementId)
                     } catch {
                         let reason = (error as? CoreSdkClient.GliaCoreError)?.reason ?? error.localizedDescription
-                        environment.log.prefixed(Self.self).error("Submitting survey answers failed: \(reason)")
+                        environment.log.prefixed(Self.self).warning("Submitting survey answers failed: \(reason)")
                     }
                 }
             },
