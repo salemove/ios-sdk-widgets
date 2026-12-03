@@ -1,7 +1,4 @@
 import UIKit
-#if canImport(QuickLookThumbnailing)
-  import QuickLookThumbnailing
-#endif
 
 class FilePreviewView: UIView {
     enum Kind {
@@ -75,8 +72,8 @@ class FilePreviewView: UIView {
             imageView.image = nil
             label.text = nil
             backgroundColor = style.backgroundColor
-            previewImage(for: file) { image in
-                self.setPreviewImage(image, for: file)
+            previewImage(for: file) { [weak self] image in
+                self?.setPreviewImage(image, for: file)
             }
         case .fileExtension(let fileExtension):
             imageView.image = nil
@@ -105,23 +102,14 @@ class FilePreviewView: UIView {
     }
 
     private func previewImage(for file: LocalFile, completion: @escaping (UIImage?) -> Void) {
-        if #available(iOS 13.0, *) {
-            let request = QLThumbnailGenerator.Request(
-                fileAt: file.url,
-                size: kSize,
-                scale: environment.uiScreen.scale(),
-                representationTypes: .lowQualityThumbnail
-            )
-            QLThumbnailGenerator.shared.generateRepresentations(for: request) { representation, _, _ in
-                let image = representation?.uiImage
-                    ?? UIImage(contentsOfFile: file.url.path)?.resized(to: self.kSize)
-                DispatchQueue.main.async {
-                    completion(image)
-                }
+        environment.thumbnailGenerator.createImageThumbnail(
+            fileURL: file.url,
+            size: kSize,
+            scale: environment.uiScreen.scale()
+        ) { image in
+            onMainThread {
+                completion(image)
             }
-        } else {
-            let image = UIImage(contentsOfFile: file.url.path)?.resized(to: kSize)
-            completion(image)
         }
     }
 }
