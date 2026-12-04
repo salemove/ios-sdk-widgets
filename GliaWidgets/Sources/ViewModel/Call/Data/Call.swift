@@ -152,6 +152,12 @@ class Call {
     }
 
     func updateVideoStream(with stream: CoreSdkClient.VideoStreamable) {
+        // Core re-creates the local stream paused when the operator reconnects,
+        // while local video is otherwise played only once the call becomes `.started`.
+        if !stream.isRemote, state.value == .started, !hasVisitorTurnedOffVideo, !isVisitorOnHold.value {
+            stream.playVideo()
+        }
+
         updateMediaStream(
             video.stream,
             with: stream,
