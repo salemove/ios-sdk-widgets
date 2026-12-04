@@ -1,22 +1,72 @@
+# Opens a PR against development that bumps the project version in the Xcode
+# project and StaticValues.swift. Run by hand, and by deployment.yml with a
+# patch bump after each release.
 name: Increment project version
 
 on:
   workflow_dispatch:
     inputs:
       type:
-        description: 'Version increment type'
+        description: Version increment type
         required: true
         type: choice
         options:
-        - patch
-        - minor
-        - major
-permissions: {}
+          - patch
+          - minor
+          - major
+  workflow_call:
+    inputs:
+      type:
+        description: Version increment type (patch, minor or major)
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  bump:
+    name: Open version bump PR
+    # agvtool, which fastlane's increment_version_number uses, is macOS only.
+    runs-on: macos-15
+    timeout-minutes: 20
     steps:
-      - name: Runs the increment project version workflow in Bitrise
+      - name: Generate PR bot token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+          private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The PR bot token pushes the branch, so the bump PR runs its checks.
+      # Pushes made with GITHUB_TOKEN don't trigger workflows.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: development
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Configure git author
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         run: |
-          curl https://app.bitrise.io/app/${{ secrets.BITRISE_APP_ID }}/build/start.json --data '{"hook_info":{"type":"bitrise","build_trigger_token":"${{ secrets.BITRISE_BUILD_TRIGGER_TOKEN }}"},"build_params":{"branch":"${{ github.ref_name }}","workflow_id":"authenticated_increment_project_version","environments":[{"mapped_to":"GITHUB_VERSION_INCREMENT_TYPE","value":"${{ github.event.inputs.type }}","is_expand":true}]},"triggered_by":"curl"}'
+          user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+      # Gems install outside the checkout: the lane commits with `git add -A`.
+      - name: Install gems
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+        run: bundle install --jobs 4
+
+      - name: Open PR
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+          GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+          INCREMENT_TYPE: ${{ inputs.type }}
+        run: bundle exec fastlane ios create_pr_for_increment_project_version type:"$INCREMENT_TYPE"

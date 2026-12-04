@@ -32,7 +32,7 @@ platform :ios do
       title: message,
       head: branch_name,
       base: 'development',
-      team_reviewers: ["tm-mobile-ios"]
+      team_reviewers: ["tm-mobile"]
     )
   end
 
@@ -86,7 +86,7 @@ platform :ios do
   end
 
   desc "Creates a pull request in the repository with whatever changes have been made. "\
-    "Used in tandem with Bitrise to update dependencies."
+    "Used by the update-dependencies workflow."
   lane :create_pr_for_dependencies_update do |options|
     sh "git fetch"
     sh "git checkout development"
@@ -104,7 +104,7 @@ platform :ios do
       title: message,
       head: branch_name,
       base: 'development',
-      team_reviewers: ["tm-mobile-ios"]
+      team_reviewers: ["tm-mobile"]
     )
   end
 
