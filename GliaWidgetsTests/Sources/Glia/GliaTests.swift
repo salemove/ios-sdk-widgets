@@ -467,22 +467,15 @@ final class GliaTests: XCTestCase {
         environment.coreSDKConfigurator.configureWithInteractor = { _ in }
         environment.coreSDKConfigurator.configureWithConfiguration = { _ in }
         environment.coreSdk.secureConversations.pendingSecureConversationStatusStream = { AsyncThrowingStream { $0.finish() } }
-        let sdk = Glia(environment: environment)
-        try await sdk.configure(
-            with: .mock(),
-            features: .bubbleView
-        )
-        XCTAssertEqual(sdk.features, .bubbleView)
-        try await sdk.configure(
-            with: .mock(),
-            features: []
-        )
-        XCTAssertEqual(sdk.features, [])
-        try await sdk.configure(
-            with: .mock(),
-            features: .all
-        )
-        XCTAssertEqual(sdk.features, .all)
+
+        for features in [Features.bubbleView, [], .all] {
+            let sdk = Glia(environment: environment)
+            try await sdk.configure(
+                with: .mock(),
+                features: features
+            )
+            XCTAssertEqual(sdk.features, features)
+        }
     }
 
     func test_minimize() {
@@ -611,42 +604,6 @@ final class GliaTests: XCTestCase {
             theme: .mock()
         )
         XCTAssertNotNil(sdk.interactor)
-    }
-
-    func test_isConfiguredIsFalseWhenSecondConfigureCallThrowsError() async throws {
-        var environment = Glia.Environment.failing
-        var logger = CoreSdkClient.Logger.failing
-        logger.debugClosure = { _, _, _, _ in }
-        logger.configureLocalLogLevelClosure = { _ in }
-        logger.configureRemoteLogLevelClosure = { _ in }
-        logger.infoClosure = { _, _, _, _ in }
-        logger.errorClosure = { _, _, _, _ in }
-        logger.prefixedClosure = { _ in logger }
-        environment.coreSdk.createLogger = { _ in logger }
-        environment.conditionalCompilation.isDebug = { true }
-        environment.coreSDKConfigurator.configureWithInteractor = { _ in }
-        var isFirstConfigure = true
-        environment.coreSDKConfigurator.configureWithConfiguration = { _ in
-            if isFirstConfigure {
-                isFirstConfigure = false
-            } else {
-                throw CoreSdkClient.GliaCoreError.mock()
-            }
-        }
-        environment.coreSdk.secureConversations.pendingSecureConversationStatusStream = { AsyncThrowingStream { $0.finish() } }
-        let sdk = Glia(environment: environment)
-
-        try await sdk.configure(
-            with: .mock(),
-            theme: .mock()
-        )
-        XCTAssertTrue(sdk.isConfigured)
-
-        try? await sdk.configure(
-            with: .mock(),
-            theme: .mock()
-        )
-        XCTAssertFalse(sdk.isConfigured)
     }
 
     func test_isConfiguredIsFalseWhenConfigureWithConfigurationThrowsError() async {
@@ -1051,5 +1008,115 @@ extension GliaTests {
         } catch {
             XCTAssertEqual(error as? GliaError, .internalError)
         }
+    }
+
+    func testSecondConfigureThrowsSdkIsAlreadyConfigured() async throws {
+        var environment = Glia.Environment.failing
+        var logger = CoreSdkClient.Logger.failing
+        logger.infoClosure = { _, _, _, _ in }
+        logger.prefixedClosure = { _ in logger }
+        logger.configureLocalLogLevelClosure = { _ in }
+        logger.configureRemoteLogLevelClosure = { _ in }
+        environment.coreSdk.createLogger = { _ in logger }
+        environment.conditionalCompilation.isDebug = { true }
+        environment.coreSDKConfigurator.configureWithInteractor = { _ in }
+        var coreConfigureCallCount = 0
+        environment.coreSDKConfigurator.configureWithConfiguration = { _ in
+            coreConfigureCallCount += 1
+        }
+        environment.coreSdk.secureConversations.pendingSecureConversationStatusStream = { AsyncThrowingStream { $0.finish() } }
+        let sdk = Glia(environment: environment)
+        try await sdk.configure(with: .mock(), theme: .mock())
+
+        do {
+            try await sdk.configure(with: .mock(), theme: .mock())
+            XCTFail("Second configure must throw")
+        } catch {
+            XCTAssertEqual(error as? GliaError, .sdkIsAlreadyConfigured)
+        }
+        XCTAssertTrue(sdk.isConfigured)
+        XCTAssertEqual(coreConfigureCallCount, 1)
+    }
+
+    func testSecondConfigureWithCompletionThrowsSdkIsAlreadyConfigured() async throws {
+        var environment = Glia.Environment.failing
+        var logger = CoreSdkClient.Logger.failing
+        logger.infoClosure = { _, _, _, _ in }
+        logger.prefixedClosure = { _ in logger }
+        logger.configureLocalLogLevelClosure = { _ in }
+        logger.configureRemoteLogLevelClosure = { _ in }
+        environment.coreSdk.createLogger = { _ in logger }
+        environment.conditionalCompilation.isDebug = { true }
+        environment.coreSDKConfigurator.configureWithInteractor = { _ in }
+        environment.coreSDKConfigurator.configureWithConfiguration = { _ in }
+        environment.coreSdk.secureConversations.pendingSecureConversationStatusStream = { AsyncThrowingStream { $0.finish() } }
+        let sdk = Glia(environment: environment)
+        try await sdk.configure(with: .mock(), theme: .mock())
+
+        XCTAssertThrowsError(try sdk.configure(with: .mock(), theme: .mock()) { _ in }) { error in
+            XCTAssertEqual(error as? GliaError, .sdkIsAlreadyConfigured)
+        }
+        XCTAssertTrue(sdk.isConfigured)
+    }
+
+    func testConfigureWhileConfigurationIsInProgressThrowsSdkIsAlreadyConfigured() async throws {
+        var environment = Glia.Environment.failing
+        var logger = CoreSdkClient.Logger.failing
+        logger.infoClosure = { _, _, _, _ in }
+        logger.prefixedClosure = { _ in logger }
+        logger.configureLocalLogLevelClosure = { _ in }
+        logger.configureRemoteLogLevelClosure = { _ in }
+        environment.coreSdk.createLogger = { _ in logger }
+        environment.conditionalCompilation.isDebug = { true }
+        environment.coreSDKConfigurator.configureWithInteractor = { _ in }
+        let coreConfigureStarted = expectation(description: "Core configuration started")
+        var finishCoreConfigure: (() -> Void)?
+        environment.coreSDKConfigurator.configureWithConfiguration = { _ in
+            coreConfigureStarted.fulfill()
+            await withCheckedContinuation { continuation in
+                finishCoreConfigure = { continuation.resume() }
+            }
+        }
+        environment.coreSdk.secureConversations.pendingSecureConversationStatusStream = { AsyncThrowingStream { $0.finish() } }
+        let sdk = Glia(environment: environment)
+        let firstConfigure = Task { try await sdk.configure(with: .mock(), theme: .mock()) }
+        await fulfillment(of: [coreConfigureStarted], timeout: 1)
+
+        XCTAssertThrowsError(try sdk.configure(with: .mock(), theme: .mock()) { _ in }) { error in
+            XCTAssertEqual(error as? GliaError, .sdkIsAlreadyConfigured)
+        }
+
+        finishCoreConfigure?()
+        try await firstConfigure.value
+        XCTAssertTrue(sdk.isConfigured)
+    }
+
+    func testConfigureCanBeRetriedAfterCoreConfigurationFails() async throws {
+        var environment = Glia.Environment.failing
+        var logger = CoreSdkClient.Logger.failing
+        logger.debugClosure = { _, _, _, _ in }
+        logger.infoClosure = { _, _, _, _ in }
+        logger.errorClosure = { _, _, _, _ in }
+        logger.prefixedClosure = { _ in logger }
+        logger.configureLocalLogLevelClosure = { _ in }
+        logger.configureRemoteLogLevelClosure = { _ in }
+        environment.coreSdk.createLogger = { _ in logger }
+        environment.conditionalCompilation.isDebug = { true }
+        environment.coreSDKConfigurator.configureWithInteractor = { _ in }
+        var isFirstConfigure = true
+        environment.coreSDKConfigurator.configureWithConfiguration = { _ in
+            if isFirstConfigure {
+                isFirstConfigure = false
+                throw CoreSdkClient.GliaCoreError.mock()
+            }
+        }
+        environment.coreSdk.secureConversations.pendingSecureConversationStatusStream = { AsyncThrowingStream { $0.finish() } }
+        let sdk = Glia(environment: environment)
+
+        try? await sdk.configure(with: .mock(), theme: .mock())
+        XCTAssertFalse(sdk.isConfigured)
+
+        try await sdk.configure(with: .mock(), theme: .mock())
+        XCTAssertTrue(sdk.isConfigured)
     }
 }
