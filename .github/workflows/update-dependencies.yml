@@ -1,0 +1,74 @@
+# Opens a PR against development that points Package.swift and the
+# WidgetsDependencies package at a Core SDK release. Run after each ios-sdk
+# release with that release's version and xcframework checksum.
+name: Update dependencies
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Core SDK version (e.g. 4.0.1)
+        required: true
+        type: string
+      checksum:
+        description: Checksum of the GliaCoreSDK xcframework zip for that version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Open dependency update PR
+    # scripts/update_core_sdk_version.sh uses BSD sed.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Validate inputs
+        env:
+          VERSION: ${{ inputs.version }}
+          CHECKSUM: ${{ inputs.checksum }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$VERSION' is not a semantic version"; exit 1; }
+          [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::The checksum must be 64 lowercase hex characters"; exit 1; }
+
+      - name: Generate PR bot token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+          private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The PR bot token pushes the branch, so the update PR runs its checks.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: development
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Configure git author
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+      # Gems install outside the checkout: the lane commits with `git add -A`.
+      - name: Install gems
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+        run: bundle install --jobs 4
+
+      - name: Open PR
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+          GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ inputs.version }}
+          CHECKSUM: ${{ inputs.checksum }}
+        run: bundle exec fastlane ios create_pr_for_dependencies_update version:"$VERSION" checksum:"$CHECKSUM"
