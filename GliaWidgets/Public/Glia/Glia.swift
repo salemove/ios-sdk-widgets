@@ -176,6 +176,9 @@ public class Glia {
     var features: Features?
 
     private(set) var configuration: Configuration?
+    // The SDK is configured once per application lifetime. `configuration` is
+    // erased while Core is being configured, so a separate flag covers that window.
+    private var isConfiguring = false
     var cancelBag = Set<AnyCancellable>()
 
     // Indicates whether at least one of two conditions is correct:
@@ -264,7 +267,12 @@ public class Glia {
     ///   - completion: Completion handler that will be fired once configuration is
     ///     complete.
     ///
+    /// The SDK can be configured only once per application lifetime. A second
+    /// call throws `GliaError.sdkIsAlreadyConfigured`, also while the first
+    /// configuration is still in progress. A failed configuration can be retried.
+    ///
     /// - Throws:
+    ///   - `GliaError.sdkIsAlreadyConfigured`
     ///   - `GliaError.configuringDuringEngagementIsNotAllowed`
     ///   - `ConfigurationError`
     ///
@@ -319,6 +327,12 @@ public class Glia {
             methodParams: methodParams
         )
 
+        guard self.configuration == nil, !isConfiguring else {
+            let error = GliaError.sdkIsAlreadyConfigured
+            environment.openTelemetry.logger.e(.widgetsSdkConfigured, error: error)
+            throw error
+        }
+
         guard environment.coreSdk.getNonTransferredSecureConversationEngagement() == nil else {
             let error = GliaError.configuringDuringEngagementIsNotAllowed
             environment.openTelemetry.logger.e(.widgetsSdkConfigured, error: error)
@@ -344,6 +358,7 @@ public class Glia {
         // second-time configuration has not been complete, but `startEngagement`
         // is fired and SDK has previous `configuration`.
         self.configuration = nil
+        self.isConfiguring = true
         self.engagementRestorationState = .none
 
         alertManager.overrideTheme(theme)
@@ -565,6 +580,7 @@ extension Glia {
         uiConfig: RemoteConfiguration?,
         features: Features
     ) async throws {
+        defer { isConfiguring = false }
         do {
             try await environment.coreSDKConfigurator.configureWithConfiguration(configuration)
         } catch {
@@ -735,7 +751,13 @@ public extension Glia {
     ///   - uiConfig: Remote UI configuration.
     ///   - assetsBuilder: Provides assets for remote configuration.
     ///   - features: Set of features to enable in the SDK.
+    /// The SDK can be configured only once per application lifetime. A second
+    /// call throws `GliaError.sdkIsAlreadyConfigured`, also while the first
+    /// configuration is still in progress. A failed configuration can be retried.
+    ///
     /// - Throws:
+    ///   - `GliaError.sdkIsAlreadyConfigured` if the SDK is already configured
+    ///     or configuration is in progress.
     ///   - `GliaError.configuringDuringEngagementIsNotAllowed` if a
     ///     non-transferred secure conversation is active.
     ///   - `ConfigurationError` if Core SDK configuration fails.

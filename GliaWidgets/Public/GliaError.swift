@@ -9,6 +9,9 @@ public enum GliaError: Error {
     /// The SDK is not configured.
     case sdkIsNotConfigured
 
+    /// The SDK is already configured, or configuration is in progress.
+    case sdkIsAlreadyConfigured
+
     /// The Call Visualizer engagement exists.
     case callVisualizerEngagementExists
 
