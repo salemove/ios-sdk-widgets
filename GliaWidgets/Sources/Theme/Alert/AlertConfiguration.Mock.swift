@@ -19,7 +19,6 @@ extension AlertConfiguration {
             unavailableMessageCenterForBeingUnauthenticated: .mock(),
             unsupportedGvaBroadcastError: .mock(),
             liveObservationConfirmation: .mock(),
-            expiredAccessTokenError: .mock(),
             leaveCurrentConversation: .mock(),
             pushNotificationsPermissions: .mock()
         )
