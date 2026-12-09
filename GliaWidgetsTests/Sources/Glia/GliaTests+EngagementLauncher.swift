@@ -136,6 +136,36 @@ extension GliaTests {
         }
         XCTAssertTrue(calledCVEvents.contains(.maximized))
     }
+
+    func test_callVisualizerDeliversEventsToHandlerSetAfterItIsCreated() {
+        let sdk = Glia(environment: .mock)
+        let coordinator = sdk.callVisualizer.coordinator
+        var events: [GliaEvent] = []
+
+        sdk.onEvent = { events.append($0) }
+        coordinator.environment.eventHandler(.minimized)
+        coordinator.environment.eventHandler(.maximized)
+
+        XCTAssertEqual(events, [.minimized, .maximized])
+    }
+
+    func test_callVisualizerReleasesReplacedEventHandler() {
+        final class CapturedByIntegrator {}
+        var captured: CapturedByIntegrator? = CapturedByIntegrator()
+        weak var weakCaptured = captured
+        let sdk = Glia(environment: .mock)
+        sdk.onEvent = { [captured] _ in _ = captured }
+        let coordinator = sdk.callVisualizer.coordinator
+        captured = nil
+        XCTAssertNotNil(weakCaptured)
+        var eventsAfterReplacement: [GliaEvent] = []
+
+        sdk.onEvent = { eventsAfterReplacement.append($0) }
+        coordinator.environment.eventHandler(.minimized)
+
+        XCTAssertNil(weakCaptured)
+        XCTAssertEqual(eventsAfterReplacement, [.minimized])
+    }
 }
 
 // MARK: - Enqueuing engagement with ongoing engagement

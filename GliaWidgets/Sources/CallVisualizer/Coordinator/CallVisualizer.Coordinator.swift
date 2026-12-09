@@ -25,7 +25,7 @@ extension CallVisualizer {
         }
 
         // MARK: - Private
-        private var visitorCodeCoordinator: VisitorCodeCoordinator?
+        private(set) var visitorCodeCoordinator: VisitorCodeCoordinator?
         private var videoCallCoordinator: VideoCallCoordinator?
         private var interactorSubscription: AnyCancellable?
         private(set) var activeInteractor: Interactor?
@@ -63,7 +63,7 @@ extension CallVisualizer.Coordinator {
                 self?.environment.log.prefixed(Self.self).info("Dismiss Visitor Code Dialog")
                 self?.environment.openTelemetry.logger.i(.visitorCodeClosed)
             case .engagementAccepted:
-                switch coordinator.presentation {
+                switch presentation {
                 case let .embedded(_, onEngagementAccepted: callback):
                     callback()
                 case .alert:
@@ -260,18 +260,36 @@ extension CallVisualizer.Coordinator {
         event: CallVisualizer.VisitorCodeCoordinator.DelegateEvent = .engagementAccepted,
         _ completion: (() -> Void)? = nil
     ) {
+        if isEmbeddedContainerReleased {
+            visitorCodeCoordinator = nil
+        }
         visitorCodeCoordinator?.delegate?(event)
         if let visitorCode = visitorCodeCoordinator?.codeViewController {
+            let isEmbedded = visitorCode.props.visitorCodeViewProps.viewType == .embedded
             // Don't dismiss embedded views when close is requested programmatically
-            if event == .closeRequested && visitorCode.props.visitorCodeViewProps.viewType == .embedded {
+            if event == .closeRequested && isEmbedded {
                 return
             }
             visitorCode.dismiss(animated: true, completion: completion)
+            // An embedded view stays on screen, so its coordinator is kept
+            // to refresh the visitor code until the next embedding replaces it.
+            // The delegate is dropped to notify about acceptance once per embedding.
+            guard !isEmbedded else {
+                visitorCodeCoordinator?.delegate = nil
+                return
+            }
             visitorCodeCoordinator = nil
             environment.openTelemetry.logger.i(.visitorCodeClosed)
         } else {
             completion?()
         }
+    }
+}
+
+private extension CallVisualizer.Coordinator {
+    var isEmbeddedContainerReleased: Bool {
+        guard case let .embedded(container, _) = visitorCodeCoordinator?.presentation else { return false }
+        return container.object == nil
     }
 }
 

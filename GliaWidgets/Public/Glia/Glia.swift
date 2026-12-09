@@ -153,7 +153,7 @@ public class Glia {
             },
             theme: theme,
             assetBuilder: { [weak self] in self?.assetsBuilder ?? .standard },
-            onEvent: onEvent,
+            onEvent: { [weak self] event in self?.onEvent?(event) },
             loggerPhase: loggerPhase,
             alertManager: alertManager
         )

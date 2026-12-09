@@ -11,7 +11,12 @@ final class CallVisualizerCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testVisitorCodeCanCloseWhileRequestIsPending() async {
+    func testVisitorCodeCanCloseWhileRequestIsPending() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = scene.windows.first
+        let oldRootViewController = window?.rootViewController
+        window?.rootViewController = viewController
+        defer { window?.rootViewController = oldRootViewController }
         let requestStarted = expectation(description: "Visitor code request started")
         var resumeRequest: CheckedContinuation<Void, Never>?
         coordinator.environment.requestVisitorCode = {
@@ -21,21 +26,20 @@ final class CallVisualizerCoordinatorTests: XCTestCase {
             }
             return try .mock()
         }
-        var acceptedCount = 0
         let presentation = Task { @MainActor in
-            await coordinator.showVisitorCodeViewController(
-                by: .embedded(UIView(), onEngagementAccepted: { acceptedCount += 1 })
-            )
+            await coordinator.showVisitorCodeViewController(by: .alert(.init(viewController)))
         }
         await fulfillment(of: [requestStarted], timeout: 1)
 
-        coordinator.closeVisitorCode()
-        XCTAssertEqual(acceptedCount, 1)
+        coordinator.closeVisitorCode(event: .closeRequested)
+        XCTAssertNil(coordinator.visitorCodeCoordinator)
 
         resumeRequest?.resume()
         await presentation.value
-        coordinator.closeVisitorCode()
-        XCTAssertEqual(acceptedCount, 1, "Completing the request must not restore the closed coordinator")
+        XCTAssertNil(
+            coordinator.visitorCodeCoordinator,
+            "Completing the request must not restore the closed coordinator"
+        )
     }
 
     @MainActor
@@ -46,9 +50,122 @@ final class CallVisualizerCoordinatorTests: XCTestCase {
         window?.rootViewController = viewController
         defer { window?.rootViewController = oldRootViewController }
 
-        await coordinator.showVisitorCodeViewController(by: .alert(viewController))
+        await coordinator.showVisitorCodeViewController(by: .alert(.init(viewController)))
 
         XCTAssertTrue(viewController.presentedViewController is CallVisualizer.VisitorCodeViewController)
+    }
+
+    @MainActor
+    func test_embeddedVisitorCodeIsKeptAfterEngagementIsAcceptedAndReleasedWhenReplaced() async {
+        final class CapturedByIntegrator {}
+        var captured: CapturedByIntegrator? = CapturedByIntegrator()
+        weak var weakCaptured = captured
+        let container = UIView()
+        await coordinator.showVisitorCodeViewController(
+            by: .embedded(.init(container), onEngagementAccepted: { [captured] in _ = captured })
+        )
+        captured = nil
+        weak var weakVisitorCodeCoordinator = coordinator.visitorCodeCoordinator
+        XCTAssertNotNil(weakVisitorCodeCoordinator)
+        XCTAssertNotNil(weakCaptured)
+
+        coordinator.closeVisitorCode()
+        XCTAssertNotNil(weakVisitorCodeCoordinator, "The embedded view still needs its coordinator to refresh the code")
+
+        await coordinator.showVisitorCodeViewController(
+            by: .embedded(.init(container), onEngagementAccepted: {})
+        )
+
+        await waitUntil { weakVisitorCodeCoordinator == nil && weakCaptured == nil }
+        XCTAssertNil(weakVisitorCodeCoordinator)
+        XCTAssertNil(weakCaptured)
+    }
+
+    @MainActor
+    func test_visitorCodeAlertIsReleasedAfterCloseButtonIsTapped() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = scene.windows.first
+        let oldRootViewController = window?.rootViewController
+        window?.rootViewController = viewController
+        defer { window?.rootViewController = oldRootViewController }
+        await coordinator.showVisitorCodeViewController(by: .alert(.init(viewController)))
+        weak var weakVisitorCodeCoordinator = coordinator.visitorCodeCoordinator
+        XCTAssertNotNil(weakVisitorCodeCoordinator)
+
+        weakVisitorCodeCoordinator?.viewModel?.delegate(.closeButtonTap)
+
+        await waitUntil { weakVisitorCodeCoordinator == nil }
+        XCTAssertNil(weakVisitorCodeCoordinator)
+    }
+
+    @MainActor
+    func test_embeddedVisitorCodeNotifiesAboutAcceptanceOncePerEmbedding() async {
+        let container = UIView()
+        var acceptedCount = 0
+        await coordinator.showVisitorCodeViewController(
+            by: .embedded(.init(container), onEngagementAccepted: { acceptedCount += 1 })
+        )
+        var completedCount = 0
+
+        coordinator.closeVisitorCode { completedCount += 1 }
+        coordinator.closeVisitorCode { completedCount += 1 }
+
+        await waitUntil { completedCount == 2 }
+        XCTAssertEqual(acceptedCount, 1)
+        XCTAssertEqual(completedCount, 2)
+    }
+
+    @MainActor
+    func test_embeddedVisitorCodeIsReleasedWithoutNotifyingWhenContainerIsGone() async {
+        var container: UIView? = UIView()
+        var acceptedCount = 0
+        if let container {
+            await coordinator.showVisitorCodeViewController(
+                by: .embedded(.init(container), onEngagementAccepted: { acceptedCount += 1 })
+            )
+        }
+        weak var weakVisitorCodeCoordinator = coordinator.visitorCodeCoordinator
+        container = nil
+        var isCompleted = false
+
+        coordinator.closeVisitorCode { isCompleted = true }
+
+        await waitUntil { weakVisitorCodeCoordinator == nil }
+        XCTAssertNil(weakVisitorCodeCoordinator)
+        XCTAssertEqual(acceptedCount, 0)
+        XCTAssertTrue(isCompleted)
+    }
+
+    @MainActor
+    func test_embeddedVisitorCodeDoesNotRetainContainerView() async {
+        var container: UIView? = UIView()
+        weak var weakContainer = container
+        if let container {
+            await coordinator.showVisitorCodeViewController(
+                by: .embedded(.init(container), onEngagementAccepted: {})
+            )
+        }
+        XCTAssertNotNil(coordinator.visitorCodeCoordinator)
+
+        container = nil
+
+        await waitUntil { weakContainer == nil }
+        XCTAssertNil(weakContainer)
+    }
+
+    @MainActor
+    func test_visitorCodeAlertDoesNotRetainPresentingViewController() async {
+        var presentingViewController: UIViewController? = UIViewController()
+        weak var weakPresentingViewController = presentingViewController
+        if let presentingViewController {
+            await coordinator.showVisitorCodeViewController(by: .alert(.init(presentingViewController)))
+        }
+        XCTAssertNotNil(coordinator.visitorCodeCoordinator)
+
+        presentingViewController = nil
+
+        await waitUntil { weakPresentingViewController == nil }
+        XCTAssertNil(weakPresentingViewController)
     }
 
     @MainActor
