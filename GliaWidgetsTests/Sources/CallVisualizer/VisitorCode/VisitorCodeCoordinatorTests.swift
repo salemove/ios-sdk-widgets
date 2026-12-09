@@ -9,7 +9,7 @@ final class VisitorCodeCoordinatorTests: XCTestCase {
     override func setUp() {
         viewController = UIViewController()
 
-        createCoordinator(withPresentation: .alert(viewController))
+        createCoordinator(withPresentation: .alert(.init(viewController)))
     }
 
     override func tearDown() {
@@ -60,7 +60,7 @@ final class VisitorCodeCoordinatorTests: XCTestCase {
 
         createCoordinator(
             withPresentation: .embedded(
-                viewController.view,
+                .init(viewController.view),
                 onEngagementAccepted: {}
             )
         )
