@@ -7,12 +7,6 @@ enum AlertType {
         dismissed: (@MainActor () async -> Void)?,
         onClose: () -> Void
     )
-    case criticalError(
-        conf: MessageAlertConfiguration,
-        accessibilityIdentifier: String?,
-        dismissed: (@MainActor () async -> Void)?,
-        onClose: () -> Void
-    )
     case confirmation(
         conf: ConfirmationAlertConfiguration,
         accessibilityIdentifier: String,
@@ -69,7 +63,7 @@ enum AlertType {
     /// Based on comparing values we can decide whether an alert can be replaced with another alert.
     var presentationPriority: PresentationPriority {
         switch self {
-        case .singleAction, .singleMediaUpgrade, .criticalError:
+        case .singleAction, .singleMediaUpgrade:
             return .highest
         case .confirmation, .liveObservationConfirmation, .requestPushNotificationsPermissions:
             return .high
@@ -81,7 +75,6 @@ enum AlertType {
     var onCloseAction: () -> Void {
         switch self {
         case .message(_, _, _, let onClose),
-                .criticalError(_, _, _, let onClose),
                 .confirmation(_, _, _, let onClose, _),
                 .leaveConversation(_, _, _, _, let onClose),
                 .singleAction(_, _, _, let onClose),

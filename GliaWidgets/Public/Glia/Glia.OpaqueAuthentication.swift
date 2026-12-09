@@ -17,10 +17,33 @@ extension Glia {
             _ completion: @escaping RefreshCompletion
         ) -> Void
         var environment: Environment
+        var storeTokenExpiredHandler: (_ handler: TokenExpiredHandler?) -> Void
     }
 }
 
 public extension Glia.Authentication {
+    /// Called when the JWT the visitor is authenticated with expired. See `setTokenExpiredHandler(_:)`.
+    typealias TokenExpiredHandler = () -> Void
+
+    /// Sets the handler called when the backend refuses the JWT the visitor is authenticated with,
+    /// which happens once it expired. The visitor stays authenticated and keeps its engagement, but
+    /// its requests fail until `refresh(with:accessToken:)` succeeds with a new JWT. No alert is shown.
+    ///
+    /// Called once per expired JWT, on the main thread. A handler set after the JWT already expired
+    /// is called immediately. The handler is shared SDK state: it outlives the `Authentication`
+    /// instance it was set through.
+    ///
+    /// - Parameter handler: The handler, or `nil` to remove the current one.
+    func setTokenExpiredHandler(_ handler: TokenExpiredHandler?) {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "setTokenExpiredHandler",
+            methodParams: ["handler"]
+        )
+        storeTokenExpiredHandler(handler)
+    }
+
     /// Authenticates the visitor with an ID token.
     ///
     /// Use this method when your app receives visitor authentication tokens from
@@ -214,7 +237,8 @@ extension Glia {
                     completion(result.mapError(Glia.Authentication.Error.init))
                 }
             },
-            environment: .create(with: loggerPhase.logger)
+            environment: .create(with: loggerPhase.logger),
+            storeTokenExpiredHandler: auth.setTokenExpiredHandler
         )
     }
 
