@@ -189,7 +189,13 @@ private extension EngagementViewModel {
         engagementAction?(.showAlert(.error(
             error: error.error,
             dismissed: { [weak self] in
-                self?.engagementDelegate?(.finished)
+                guard let self else { return }
+                // No queue ticket exists yet, so nothing else would move the interactor out of `.enqueueing`.
+                if case .enqueueing = self.interactor.state {
+                    await self.endSession()
+                } else {
+                    self.engagementDelegate?(.finished)
+                }
             }
         )))
     }
