@@ -503,6 +503,18 @@ extension GliaTests {
         XCTAssertNotNil(sdk.rootCoordinator)
         XCTAssertEqual(sdk.engagementRestorationState, .restored)
     }
+
+    @MainActor
+    func test_engagedStateRestoresEngagementAfterSuccessfulAuthentication() async throws {
+        try await assertEngagedStateRestoresEngagement(afterAuthenticationResult: .success(()))
+    }
+
+    @MainActor
+    func test_engagedStateRestoresEngagementAfterFailedAuthentication() async throws {
+        try await assertEngagedStateRestoresEngagement(
+            afterAuthenticationResult: .failure(CoreSdkClient.SalemoveError.mock())
+        )
+    }
 }
 
 private extension GliaTests {
@@ -545,5 +557,63 @@ private extension GliaTests {
         sdk.stringProvidingPhase = .configured { _ in "" }
 
         return (sdk, try XCTUnwrap(sdk.interactor))
+    }
+
+    @MainActor
+    func assertEngagedStateRestoresEngagement(
+        afterAuthenticationResult authenticationResult: Result<Void, Error>,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        var gliaEnv = Glia.Environment.failing
+        var logger = CoreSdkClient.Logger.failing
+        logger.configureLocalLogLevelClosure = { _ in }
+        logger.configureRemoteLogLevelClosure = { _ in }
+        logger.infoClosure = { _, _, _, _ in }
+        logger.prefixedClosure = { _ in logger }
+        gliaEnv.coreSdk.createLogger = { _ in logger }
+        gliaEnv.conditionalCompilation.isDebug = { true }
+        gliaEnv.coreSdk.secureConversations.unreadMessageCountStream = { AsyncThrowingStream { $0.finish() } }
+        gliaEnv.coreSdk.secureConversations.pendingSecureConversationStatusStream = { AsyncThrowingStream { $0.finish() } }
+        gliaEnv.coreSDKConfigurator.configureWithInteractor = { _ in }
+        gliaEnv.coreSDKConfigurator.configureWithConfiguration = { _ in }
+        let authentication = CoreSdkClient.Authentication(authenticateWithIdToken: { _, _, _, completion in
+            completion(authenticationResult)
+        })
+        gliaEnv.coreSdk.authentication = { _ in authentication }
+        let currentEngagement = Boxed<CoreSdkClient.Engagement?>(value: nil)
+        gliaEnv.coreSdk.getCurrentEngagement = { [currentEngagement] in currentEngagement.value }
+        gliaEnv.gcd.mainQueue.async = { $0() }
+        gliaEnv.gcd.mainQueue.asyncAfterDeadline = { _, callback in callback() }
+        gliaEnv.coreSdk.fetchSiteConfigurations = { try .mock() }
+        gliaEnv.coreSdk.localeProvider.getRemoteString = { _ in nil }
+        gliaEnv.createRootCoordinator = { _, _, _, engagementLaunching, _, _, _ in
+            EngagementCoordinator.mock(
+                engagementLaunching: engagementLaunching,
+                environment: .engagementCoordEnvironmentWithKeyWindow
+            )
+        }
+        let window = UIWindow(frame: .zero)
+        window.rootViewController = .init()
+        window.makeKeyAndVisible()
+        gliaEnv.uiApplication.windows = { [window] }
+        let originalSnackBar = DependencyContainer.current.widgets.snackBar
+        defer { DependencyContainer.current.widgets.snackBar = originalSnackBar }
+        DependencyContainer.current.widgets.snackBar = .mock
+
+        let sdk = Glia(environment: gliaEnv)
+        try await sdk.configure(with: .mock(), theme: .mock())
+
+        try? await sdk.authentication(with: .allowedDuringEngagement)
+            .authenticate(with: "IdToken", accessToken: nil)
+
+        XCTAssertNil(sdk.rootCoordinator, file: file, line: line)
+
+        currentEngagement.value = .mock()
+        sdk.interactor?.state = .engaged(.mock())
+
+        await waitUntil(file: file, line: line) {
+            sdk.rootCoordinator?.gliaViewController != nil
+        }
     }
 }

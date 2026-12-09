@@ -281,13 +281,13 @@ extension Glia {
                         features: self?.features
                     )
                 }
-                // We need to subscribe on Interactor events
-                // once authentication if finished.
-                self?.startObservingInteractorEvents()
             case .failure:
                 break
             }
 
+            // We need to subscribe on Interactor events again
+            // once authentication is finished, whether it succeeded or not.
+            self?.startObservingInteractorEvents()
             callback(result)
         }
     }
