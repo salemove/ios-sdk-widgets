@@ -283,6 +283,66 @@ class CallViewModelTests: XCTestCase {
         XCTAssertEqual([.showConnecting], calls)
     }
 
+    /// After a transfer the new call starts on the earpiece until Core puts the speaker back, so
+    /// the button follows the route Core reports rather than the last tap.
+    @MainActor
+    func test_speakerButtonFollowsTheRouteCoreReportsAcrossATransfer() async {
+        var interactorEnv: Interactor.Environment = .failing
+        interactorEnv.gcd.mainQueue.async = { $0() }
+        let interactor: Interactor = .mock(environment: interactorEnv)
+        var route: CoreSdkClient.AudioOutputRoute = .receiver
+        var speakerChoices: [Bool] = []
+        var callEnv: Call.Environment = .mock
+        callEnv.audioSession = .init(
+            setSpeakerEnabled: { isEnabled in
+                speakerChoices.append(isEnabled)
+                route = isEnabled ? .speaker : .receiver
+                return route
+            },
+            currentOutputRoute: { route }
+        )
+        let remoteAudioStream = CoreSdkClient.MockAudioStreamable.mock(
+            muteFunc: {},
+            unmuteFunc: {},
+            getIsMutedFunc: { false },
+            setIsMutedFunc: { _ in },
+            getIsRemoteFunc: { true },
+            setIsRemoteFunc: { _ in }
+        )
+        call = .init(.audio, environment: callEnv)
+        viewModel = .init(
+            interactor: interactor,
+            environment: .mock,
+            call: call,
+            unreadMessages: .init(with: 0),
+            startWith: .engagement(mediaType: .audio),
+            replaceExistingEnqueueing: false
+        )
+        var speakerButtonState: CallViewModel.CallButtonState?
+        viewModel.action = { action in
+            if case .setButtonState(.speaker, state: let state) = action {
+                speakerButtonState = state
+            }
+        }
+        call.updateAudioStream(with: remoteAudioStream)
+        await waitUntil { speakerButtonState == .inactive }
+
+        viewModel.event(.callButtonTapped(.speaker))
+        await waitUntil { speakerButtonState == .active }
+
+        route = .receiver
+        interactor.notify(.engagementTransferring)
+        await waitUntil { speakerButtonState == .inactive }
+
+        route = .speaker
+        call.updateAudioStream(with: remoteAudioStream)
+        await waitUntil { speakerButtonState == .active }
+
+        viewModel.event(.callButtonTapped(.speaker))
+        await waitUntil { speakerButtonState == .inactive }
+        XCTAssertEqual(speakerChoices, [true, false])
+    }
+
     // swiftlint:disable function_body_length
     func test_engagementTransferringReleasesStreams() throws {
         var interactorEnv: Interactor.Environment = .failing

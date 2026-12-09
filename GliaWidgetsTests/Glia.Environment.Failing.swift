@@ -81,8 +81,13 @@ extension Glia.Environment {
 
 extension Glia.Environment.AudioSession {
     static let failing = Self(
-        overrideOutputAudioPort: { _ in
-            fail("\(Self.self).overrideOutputAudioPort")
+        setSpeakerEnabled: { _ in
+            fail("\(Self.self).setSpeakerEnabled")
+            return .receiver
+        },
+        currentOutputRoute: {
+            fail("\(Self.self).currentOutputRoute")
+            return .receiver
         }
     )
 }

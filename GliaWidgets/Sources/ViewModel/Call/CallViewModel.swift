@@ -55,6 +55,9 @@ class CallViewModel: EngagementViewModel, ViewModel {
         self.call.audio.stream.addObserver(self) { [weak self] audio, _ in
             self?.onAudioChanged(audio)
         }
+        self.call.isSpeakerOn.addObserver(self) { [weak self] _, _ in
+            self?.updateSpeakerButton()
+        }
         self.call.duration.addObserver(self) { [weak self] duration, _ in
             self?.onDurationChanged(duration)
         }
@@ -485,7 +488,7 @@ extension CallViewModel {
 
     private func updateSpeakerButton() {
         let enabled = call.audio.stream.value.hasRemoteStream
-        let state: CallButtonState = call.audioPortOverride == .speaker
+        let state: CallButtonState = call.isSpeakerOn.value
             ? .active
             : .inactive
         action?(.setButtonEnabled(.speaker, enabled: enabled))
@@ -514,7 +517,7 @@ extension CallViewModel {
             logButtonClicked(.mute)
             toggleMute()
         case .speaker:
-            if call.audioPortOverride == .speaker {
+            if call.isSpeakerOn.value {
                 logButtonClicked(.speakerOff)
             } else {
                 logButtonClicked(.speakerOn)
@@ -539,7 +542,6 @@ extension CallViewModel {
 
     private func toggleSpeaker() {
         call.toggleSpeaker()
-        updateSpeakerButton()
     }
 }
 
