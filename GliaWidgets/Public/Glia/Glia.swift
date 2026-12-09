@@ -250,7 +250,7 @@ public class Glia {
                     self.loggerPhase.logger.prefixed(Self.self).info(
                         "Chat transcript is opened from Secure Conversation push notification message"
                     )
-                    let engagementLauncher = try? self.getEngagementLauncher(queueIds: [senderQueueId].compactMap { $0 })
+                    let engagementLauncher = try? self.getEngagementLauncher(queueId: senderQueueId)
                     try? engagementLauncher?.startSecureMessaging(initialScreen: .chatTranscript)
                 }
                 .store(in: &cancelBag)

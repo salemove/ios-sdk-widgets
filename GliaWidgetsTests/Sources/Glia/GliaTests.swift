@@ -682,7 +682,7 @@ final class GliaTests: XCTestCase {
             configured.fulfill()
         }
         await fulfillment(of: [configured], timeout: 1)
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["mockedQueueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "mockedQueueId")
         try engagementLauncher.startChat()
         weak var rootCoordinator = sdk.rootCoordinator
         XCTAssertNotNil(rootCoordinator)
