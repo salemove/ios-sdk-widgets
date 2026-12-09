@@ -180,9 +180,9 @@ final class AppState: ObservableObject {
 
     private func setupEngagementLauncher() {
         do {
-            let queueIds = useDefaultQueue ? [] : [queueId]
-            self.entryWidget = try Glia.sharedInstance.getEntryWidget(queueIds: queueIds)
-            self.engagementLauncher = try Glia.sharedInstance.getEngagementLauncher(queueIds: queueIds)
+            let selectedQueueId = useDefaultQueue ? nil : queueId
+            self.entryWidget = try Glia.sharedInstance.getEntryWidget(queueId: selectedQueueId)
+            self.engagementLauncher = try Glia.sharedInstance.getEngagementLauncher(queueId: selectedQueueId)
         } catch {
             debugPrint("💥 Failed to setup engagement launcher: \(error)")
         }

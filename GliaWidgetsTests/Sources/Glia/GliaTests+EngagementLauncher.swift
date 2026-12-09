@@ -11,7 +11,7 @@ extension GliaTests {
         )
 
         XCTAssertNoThrow(
-            try sdk.getEngagementLauncher(queueIds: [])
+            try sdk.getEngagementLauncher()
         )
     }
 
@@ -23,7 +23,7 @@ extension GliaTests {
             theme: .mock()
         )
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startChat()
 
@@ -38,7 +38,7 @@ extension GliaTests {
             theme: .mock()
         )
         
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        let engagementLauncher = try sdk.getEngagementLauncher()
         
         try engagementLauncher.startAudioCall()
 
@@ -53,7 +53,7 @@ extension GliaTests {
             theme: .mock()
         )
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startVideoCall()
 
@@ -69,7 +69,7 @@ extension GliaTests {
         )
         sdk.environment.isAuthenticated = { true }
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startSecureMessaging()
 
@@ -84,7 +84,7 @@ extension GliaTests {
             theme: .mock()
         )
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         XCTAssertThrowsError(try engagementLauncher.startSecureMessaging()) { error in
             XCTAssertEqual(error as? GliaError, GliaError.messagingIsNotSupportedForUnauthenticatedVisitor)

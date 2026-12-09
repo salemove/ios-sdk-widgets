@@ -73,7 +73,7 @@ extension GliaTests {
         // end restored engagement
         sdk.interactor?.end(with: .visitorHungUp)
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
         try engagementLauncher.startChat()
 
         try XCTAssertFalse(XCTUnwrap(sdk.interactor?.skipLiveObservationConfirmations))
@@ -124,7 +124,7 @@ extension GliaTests {
         try await sdk.configure(with: .mock(), features: .all)
 
         // Start chat engagement
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
         try engagementLauncher.startChat()
         engagmentStarted.value = true
 
