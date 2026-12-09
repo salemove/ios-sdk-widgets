@@ -271,10 +271,10 @@ class CallViewModel: EngagementViewModel, ViewModel {
             call.updateAudioStream(with: stream)
         case .videoStreamAdded(let stream):
             call.updateVideoStream(with: stream)
-        case .audioStreamError:
-            engagementAction?(.showAlert(.microphoneSettings()))
-        case .videoStreamError:
-            engagementAction?(.showAlert(.cameraSettings()))
+        case let .audioStreamError(error):
+            engagementAction?(.showAlert(error.isMediaPermissionDenied ? .microphoneSettings() : .error(error: error)))
+        case let .videoStreamError(error):
+            engagementAction?(.showAlert(error.isMediaPermissionDenied ? .cameraSettings() : .error(error: error)))
         case .upgradeOffer(let offer, answer: let answer):
             offerMediaUpgrade(offer, answer: answer)
         case .updateOffer(let offer):
@@ -616,3 +616,11 @@ extension CallViewModel {
     }
 }
 #endif
+
+// Only a denied permission sends the visitor to Settings. Any other stream error, such as the
+// backend refusing the media connection, gets the generic error alert.
+private extension CoreSdkClient.SalemoveError {
+    var isMediaPermissionDenied: Bool {
+        error as? CoreSdkClient.MediaError == .permissionDenied
+    }
+}
