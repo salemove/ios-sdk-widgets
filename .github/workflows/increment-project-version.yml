@@ -67,6 +67,6 @@ jobs:
       - name: Open PR
         env:
           BUNDLE_PATH: ${{ runner.temp }}/bundle
-          GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_PULL_REQUEST_API_BEARER: ${{ steps.app-token.outputs.token }}
           INCREMENT_TYPE: ${{ inputs.type }}
         run: bundle exec fastlane ios create_pr_for_increment_project_version type:"$INCREMENT_TYPE"

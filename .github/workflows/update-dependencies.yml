@@ -68,7 +68,7 @@ jobs:
       - name: Open PR
         env:
           BUNDLE_PATH: ${{ runner.temp }}/bundle
-          GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_PULL_REQUEST_API_BEARER: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ inputs.version }}
           CHECKSUM: ${{ inputs.checksum }}
         run: bundle exec fastlane ios create_pr_for_dependencies_update version:"$VERSION" checksum:"$CHECKSUM"
