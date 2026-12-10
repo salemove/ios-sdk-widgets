@@ -13,6 +13,7 @@ class AlertViewController: UIViewController, Replaceable {
 
     private let type: AlertType
     private var alertView: AlertView?
+    private var isDismissingToPerformAction = false
     private let alertInsets = UIEdgeInsets(top: 0, left: 20, bottom: 10, right: 20)
 
     init(
@@ -99,7 +100,6 @@ class AlertViewController: UIViewController, Replaceable {
         )
     }
 
-    // swiftlint:disable:next function_body_length
     private func makeAlertView() -> AlertView? {
         switch type {
         case let .message(conf, accessibilityIdentifier, dismissed, _):
@@ -108,7 +108,7 @@ class AlertViewController: UIViewController, Replaceable {
                 accessibilityIdentifier: accessibilityIdentifier,
                 dismissed: dismissed
             )
-        case let .confirmation(conf, accessibilityIdentifier, confirmed, dismissed, _):
+        case let .confirmation(conf, accessibilityIdentifier, confirmed, _, dismissed):
             return makeConfirmationAlertView(
                 with: conf,
                 accessibilityIdentifier: accessibilityIdentifier,
@@ -153,12 +153,6 @@ class AlertViewController: UIViewController, Replaceable {
                 accessibilityIdentifier: accessibilityIdentifier,
                 dismissed: dismissed
             )
-        case let .criticalError(conf, accessibilityIdentifier, dismissed, _):
-            return makeMessageAlertView(
-                with: conf,
-                accessibilityIdentifier: accessibilityIdentifier,
-                dismissed: dismissed
-            )
         case let .requestPushNotificationsPermissions(conf, accepted, declined, _):
             return makeRequestPNPermissionsAlertView(
                 with: conf,
@@ -168,8 +162,28 @@ class AlertViewController: UIViewController, Replaceable {
         }
     }
 
+    @MainActor
+    func dismissThenPerform(_ action: @MainActor () async -> Void) async {
+        guard !isDismissingToPerformAction else { return }
+        isDismissingToPerformAction = true
+        await withCheckedContinuation { continuation in
+            dismiss(animated: true) {
+                continuation.resume()
+            }
+        }
+        await action()
+    }
+
     override func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
         hideAlertView(animated: animated)
+        // UIKit never invokes the completion when there is nothing to dismiss
+        // or a dismissal is already in progress, which would drop the action
+        // or leave an awaiting continuation suspended forever.
+        let hasPresentationToDismiss = presentingViewController != nil || presentedViewController != nil
+        guard hasPresentationToDismiss, !isBeingDismissed else {
+            completion?()
+            return
+        }
         super.dismiss(animated: animated, completion: completion)
     }
 }

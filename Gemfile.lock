@@ -76,7 +76,6 @@ GEM
       typhoeus (~> 1.0)
     cocoapods-deintegrate (1.0.5)
     cocoapods-downloader (2.1)
-    cocoapods-no-autoimports (0.2.0)
     cocoapods-plugins (1.0.0)
       nap
     cocoapods-search (1.0.1)
@@ -103,7 +102,7 @@ GEM
     ethon (0.18.0)
       ffi (>= 1.15.0)
       logger
-    excon (1.6.0)
+    excon (1.8.0)
       logger
     faraday (2.14.4)
       faraday-net_http (>= 2.0, < 3.5)
@@ -362,7 +361,6 @@ PLATFORMS
 
 DEPENDENCIES
   cocoapods (>= 1.17.0)
-  cocoapods-no-autoimports
   fastlane (>= 2.241.2)
   jazzy (= 0.15.5)
   rdoc (< 8)

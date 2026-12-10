@@ -1,3 +1,4 @@
+@_spi(GliaWidgets) internal import GliaCoreSDK
 import Foundation
 
 extension SecureConversations.Coordinator {
@@ -21,6 +22,7 @@ extension SecureConversations.Coordinator {
         var createFileDownload: FileDownloader.CreateFileDownload
         var loadChatMessagesFromHistory: () -> Bool
         var fetchChatHistory: CoreSdkClient.FetchChatHistory
+        var fetchOlderChatHistory: CoreSdkClient.FetchOlderChatHistory
         var fetchSiteConfigurations: CoreSdkClient.FetchSiteConfigurations
         var chatCall: ObservableValue<Call?>
         var unreadMessages: ObservableValue<Int>
@@ -31,7 +33,6 @@ extension SecureConversations.Coordinator {
         var getNonTransferredSecureConversationEngagement: CoreSdkClient.GetCurrentEngagement
         var submitSurveyAnswer: CoreSdkClient.SubmitSurveyAnswer
         var interactor: Interactor
-        var messagesWithUnreadCountLoaderScheduler: CoreSdkClient.ReactiveSwift.DateScheduler
         var isAuthenticated: () -> Bool
         var startSocketObservation: CoreSdkClient.StartSocketObservation
         var stopSocketObservation: CoreSdkClient.StopSocketObservation
@@ -92,6 +93,7 @@ extension SecureConversations.Coordinator.Environment {
             createFileDownload: environment.createFileDownload,
             loadChatMessagesFromHistory: environment.loadChatMessagesFromHistory,
             fetchChatHistory: environment.fetchChatHistory,
+            fetchOlderChatHistory: environment.fetchOlderChatHistory,
             fetchSiteConfigurations: environment.fetchSiteConfigurations,
             chatCall: chatCall,
             unreadMessages: unreadMessages,
@@ -102,7 +104,6 @@ extension SecureConversations.Coordinator.Environment {
             getNonTransferredSecureConversationEngagement: environment.getNonTransferredSecureConversationEngagement,
             submitSurveyAnswer: environment.submitSurveyAnswer,
             interactor: interactor,
-            messagesWithUnreadCountLoaderScheduler: environment.messagesWithUnreadCountLoaderScheduler,
             isAuthenticated: environment.isAuthenticated,
             startSocketObservation: environment.startSocketObservation,
             stopSocketObservation: environment.stopSocketObservation,

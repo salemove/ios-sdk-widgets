@@ -3,6 +3,22 @@ import GliaWidgets
 import Combine
 import UIKit
 
+enum SDKFlowMode: String, CaseIterable, Identifiable {
+    case completionHandlers
+    case asyncAwait
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .completionHandlers:
+            return "Callbacks"
+        case .asyncAwait:
+            return "Async/Await"
+        }
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var configuration: Configuration
@@ -11,6 +27,7 @@ final class AppState: ObservableObject {
     @Published var theme: Theme
     @Published var features: Features
     @Published var autoConfigureEnabled: Bool
+    @Published var sdkFlowMode: SDKFlowMode
     @Published var authenticationBehavior: Glia.Authentication.Behavior
     @Published var stopPushOnDeauthenticate: Bool
     @Published var isConfigured: Bool = false
@@ -29,6 +46,7 @@ final class AppState: ObservableObject {
         self.theme = Theme()
         self.features = UserDefaults.standard.features
         self.autoConfigureEnabled = UserDefaults.standard.autoConfigureEnabled
+        self.sdkFlowMode = UserDefaults.standard.sdkFlowMode
         self.authenticationBehavior = UserDefaults.standard.authenticationBehavior
         self.stopPushOnDeauthenticate = UserDefaults.standard.stopPushOnDeauthenticate
     }
@@ -63,6 +81,23 @@ final class AppState: ObservableObject {
         } catch {
             completion(.failure(error))
         }
+    }
+
+    func configure() async throws {
+        applyPushNotificationConfig()
+        let remoteConfig = getRemoteConfiguration()
+
+        try await Glia.sharedInstance.configure(
+            with: configuration,
+            theme: theme,
+            uiConfig: remoteConfig,
+            features: features
+        )
+
+        isConfigured = true
+        setupEngagementLauncher()
+        debugPrint("SDK has been configured")
+        UIApplication.shared.registerForRemoteNotifications()
     }
 
     func applyPushNotificationConfig() {
@@ -124,12 +159,12 @@ final class AppState: ObservableObject {
         }
     }
 
-    func clearSession(completion: @escaping (Result<Void, Error>) -> Void) {
-        Glia.sharedInstance.clearVisitorSession { result in
-            DispatchQueue.main.async {
-                completion(result)
-            }
-        }
+    func endEngagement() async throws {
+        try await Glia.sharedInstance.endEngagement()
+    }
+
+    func clearSession() {
+        Glia.sharedInstance.clearVisitorData()
     }
 
     func saveConfiguration() {
@@ -138,15 +173,16 @@ final class AppState: ObservableObject {
         UserDefaults.standard.useDefaultQueue = useDefaultQueue
         UserDefaults.standard.features = features
         UserDefaults.standard.autoConfigureEnabled = autoConfigureEnabled
+        UserDefaults.standard.sdkFlowMode = sdkFlowMode
         UserDefaults.standard.authenticationBehavior = authenticationBehavior
         UserDefaults.standard.stopPushOnDeauthenticate = stopPushOnDeauthenticate
     }
 
     private func setupEngagementLauncher() {
         do {
-            let queueIds = useDefaultQueue ? [] : [queueId]
-            self.entryWidget = try Glia.sharedInstance.getEntryWidget(queueIds: queueIds)
-            self.engagementLauncher = try Glia.sharedInstance.getEngagementLauncher(queueIds: queueIds)
+            let selectedQueueId = useDefaultQueue ? nil : queueId
+            self.entryWidget = try Glia.sharedInstance.getEntryWidget(queueId: selectedQueueId)
+            self.engagementLauncher = try Glia.sharedInstance.getEngagementLauncher(queueId: selectedQueueId)
         } catch {
             debugPrint("💥 Failed to setup engagement launcher: \(error)")
         }
@@ -160,6 +196,7 @@ extension UserDefaults {
         static let useDefaultQueue = "useDefaultQueue"
         static let features = "features"
         static let autoConfigureEnabled = "autoConfigureEnabled"
+        static let sdkFlowMode = "sdkFlowMode"
         static let authenticationBehavior = "authenticationBehavior"
         static let stopPushOnDeauthenticate = "stopPushOnDeauthenticate"
     }
@@ -216,6 +253,19 @@ extension UserDefaults {
         }
         set {
             set(newValue, forKey: Keys.autoConfigureEnabled)
+        }
+    }
+
+    var sdkFlowMode: SDKFlowMode {
+        get {
+            guard let rawValue = string(forKey: Keys.sdkFlowMode),
+                  let mode = SDKFlowMode(rawValue: rawValue) else {
+                return .completionHandlers
+            }
+            return mode
+        }
+        set {
+            set(newValue.rawValue, forKey: Keys.sdkFlowMode)
         }
     }
 

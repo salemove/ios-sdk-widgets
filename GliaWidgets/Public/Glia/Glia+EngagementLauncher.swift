@@ -4,16 +4,16 @@ extension Glia {
     /// Retrieves an instance of `EngagementLauncher`.
     ///
     /// - Parameters:
-    ///   - queueIds: A list of queue IDs to be used for the engagement launcher. When nil, the default queues will be used.
+    ///   - queueId: The ID of the queue to use for the engagement launcher. When nil, the default queues will be used.
     ///
     /// - Returns:
     ///   - `EngagementLauncher` instance.
-    public func getEngagementLauncher(queueIds: [String]) throws -> EngagementLauncher {
+    public func getEngagementLauncher(queueId: String? = nil) throws -> EngagementLauncher {
         environment.openTelemetry.logger.logMethodUse(
             sdkType: .widgetsSdk,
             className: Self.self,
             methodName: "getEngagementLauncher",
-            methodParams: ["queueIds"]
+            methodParams: ["queueId"]
         )
         @discardableResult
         func getConfiguration() throws -> Configuration {
@@ -31,7 +31,7 @@ extension Glia {
             }
             // Interactor is initialized during configuration, which means that queueIds need
             // to be set in interactor when EngagementLauncher is requested.
-            interactor.setQueuesIds(queueIds)
+            interactor.setQueuesIds(queueId.map { [$0] } ?? [])
             return interactor
         }
 

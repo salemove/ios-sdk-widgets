@@ -1,5 +1,5 @@
 import Foundation
-@_spi(GliaWidgets) import GliaCoreSDK
+@_spi(GliaWidgets) internal import GliaCoreSDK
 
 extension SecureConversations.TranscriptModel {
     struct Environment {
@@ -14,6 +14,7 @@ extension SecureConversations.TranscriptModel {
         var createFileDownload: FileDownloader.CreateFileDownload
         var loadChatMessagesFromHistory: () -> Bool
         var fetchChatHistory: CoreSdkClient.FetchChatHistory
+        var fetchOlderChatHistory: CoreSdkClient.FetchOlderChatHistory
         var uiApplication: UIKitBased.UIApplication
         var queueIds: [String]
         var getQueues: CoreSdkClient.GetQueues
@@ -21,7 +22,6 @@ extension SecureConversations.TranscriptModel {
         var uuid: () -> UUID
         var fileUploadListStyle: FileUploadListStyle
         var fetchSiteConfigurations: CoreSdkClient.FetchSiteConfigurations
-        var messagesWithUnreadCountLoaderScheduler: CoreSdkClient.ReactiveSwift.DateScheduler
         var interactor: Interactor
         var startSocketObservation: CoreSdkClient.StartSocketObservation
         var stopSocketObservation: CoreSdkClient.StopSocketObservation
@@ -61,6 +61,7 @@ extension SecureConversations.TranscriptModel.Environment {
             createFileDownload: environment.createFileDownload,
             loadChatMessagesFromHistory: environment.fromHistory,
             fetchChatHistory: environment.fetchChatHistory,
+            fetchOlderChatHistory: environment.fetchOlderChatHistory,
             uiApplication: environment.uiApplication,
             queueIds: environment.queueIds,
             getQueues: environment.listQueues,
@@ -69,7 +70,6 @@ extension SecureConversations.TranscriptModel.Environment {
             // TODO: MOB-3763
             fileUploadListStyle: viewFactory.theme.chatStyle.messageEntry.enabled.uploadList,
             fetchSiteConfigurations: environment.fetchSiteConfigurations,
-            messagesWithUnreadCountLoaderScheduler: environment.messagesWithUnreadCountLoaderScheduler,
             interactor: environment.interactor,
             startSocketObservation: environment.startSocketObservation,
             stopSocketObservation: environment.stopSocketObservation,
@@ -92,7 +92,7 @@ extension SecureConversations.TranscriptModel.Environment {
 extension SecureConversations.TranscriptModel.Environment {
     static func mock(
         secureConversations: CoreSdkClient.SecureConversations = .mock,
-        fetchFile: @escaping CoreSdkClient.FetchFile = { _, _, _ in },
+        fetchFile: @escaping CoreSdkClient.FetchFile = { _, _ in .mock() },
         fileManager: FoundationBased.FileManager = .mock,
         data: FoundationBased.Data = .mock,
         date: @escaping () -> Date = { .mock },
@@ -101,15 +101,15 @@ extension SecureConversations.TranscriptModel.Environment {
         createThumbnailGenerator: @escaping () -> QuickLookBased.ThumbnailGenerator = { .mock },
         createFileDownload: @escaping FileDownloader.CreateFileDownload = { _, _, _ in .mock() },
         loadChatMessagesFromHistory: @escaping () -> Bool = { false },
-        fetchChatHistory: @escaping CoreSdkClient.FetchChatHistory = { _ in },
+        fetchChatHistory: @escaping CoreSdkClient.FetchChatHistory = { .init(messages: []) },
+        fetchOlderChatHistory: @escaping CoreSdkClient.FetchOlderChatHistory = { _ in .init(messages: []) },
         uiApplication: UIKitBased.UIApplication = .mock,
         queueIds: [String] = [],
-        getQueues: @escaping CoreSdkClient.GetQueues = { _ in },
+        getQueues: @escaping CoreSdkClient.GetQueues = { [.mock()] },
         createFileUploadListModel: @escaping SecureConversations.FileUploadListViewModel.Create = { _ in .mock() },
         uuid: @escaping () -> UUID = { .mock },
         fileUploadListStyle: FileUploadListStyle = .mock,
-        fetchSiteConfigurations: @escaping CoreSdkClient.FetchSiteConfigurations = { _ in },
-        messagesWithUnreadCountLoaderScheduler: CoreSdkClient.ReactiveSwift.DateScheduler = CoreSdkClient.ReactiveSwift.TestScheduler(),
+        fetchSiteConfigurations: @escaping CoreSdkClient.FetchSiteConfigurations = { try .mock() },
         interactor: Interactor = .mock(),
         startSocketObservation: @escaping CoreSdkClient.StartSocketObservation = {},
         stopSocketObservation: @escaping CoreSdkClient.StopSocketObservation = {},
@@ -137,6 +137,7 @@ extension SecureConversations.TranscriptModel.Environment {
             createFileDownload: createFileDownload,
             loadChatMessagesFromHistory: loadChatMessagesFromHistory,
             fetchChatHistory: fetchChatHistory,
+            fetchOlderChatHistory: fetchOlderChatHistory,
             uiApplication: uiApplication,
             queueIds: queueIds,
             getQueues: getQueues,
@@ -144,7 +145,6 @@ extension SecureConversations.TranscriptModel.Environment {
             uuid: uuid,
             fileUploadListStyle: fileUploadListStyle,
             fetchSiteConfigurations: fetchSiteConfigurations,
-            messagesWithUnreadCountLoaderScheduler: messagesWithUnreadCountLoaderScheduler,
             interactor: interactor,
             startSocketObservation: startSocketObservation,
             stopSocketObservation: stopSocketObservation,

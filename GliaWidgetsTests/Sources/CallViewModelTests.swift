@@ -1,3 +1,4 @@
+@_spi(GliaWidgets) internal import GliaCoreSDK
 import XCTest
 @testable import GliaWidgets
 
@@ -115,7 +116,7 @@ class CallViewModelTests: XCTestCase {
             environment: .mock,
             call: call,
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .video), 
+            startWith: .engagement(mediaType: .video),
             replaceExistingEnqueueing: false
         )
 
@@ -172,7 +173,7 @@ class CallViewModelTests: XCTestCase {
             environment: .mock,
             call: call,
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .video), 
+            startWith: .engagement(mediaType: .video),
             replaceExistingEnqueueing: false
         )
 
@@ -257,7 +258,7 @@ class CallViewModelTests: XCTestCase {
             environment: .mock,
             call: call,
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .video), 
+            startWith: .engagement(mediaType: .video),
             replaceExistingEnqueueing: false
         )
 
@@ -336,7 +337,7 @@ class CallViewModelTests: XCTestCase {
             environment: .mock,
             call: call,
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .video), 
+            startWith: .engagement(mediaType: .video),
             replaceExistingEnqueueing: false
         )
 
@@ -376,7 +377,7 @@ class CallViewModelTests: XCTestCase {
             environment: .mock,
             call: call,
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .video), 
+            startWith: .engagement(mediaType: .video),
             replaceExistingEnqueueing: false
         )
 
@@ -387,25 +388,25 @@ class CallViewModelTests: XCTestCase {
         XCTAssertEqual(call.kind.value, .audio)
     }
 
-    func test_startMethodDoesNotHandleInteractorStateEnded() {
+    func test_startMethodDoesNotHandleInteractorStateEnded() async {
         let interactor: Interactor = .mock()
         interactor.state = .ended(.byOperator)
         let call: Call = .mock()
         let viewModel: CallViewModel = .mock(interactor: interactor, call: call)
 
         XCTAssertEqual(call.state.value, .none)
-        viewModel.start()
+        await viewModel.start()
 
         XCTAssertEqual(call.state.value, .none)
     }
-    func test_viewModelStartDoesNotInitiateEnqueuingWithStartActionAsEngagement() {
+    func test_viewModelStartDoesNotInitiateEnqueuingWithStartActionAsEngagement() async {
         let viewModel: CallViewModel = .mock()
-        viewModel.start()
+        await viewModel.start()
 
         XCTAssertEqual(viewModel.interactor.state, .none)
     }
 
-    func test_liveObservationAlertPresentationInitiatedWhenInteractorStateIsEnqueuing() throws {
+    func test_liveObservationAlertPresentationInitiatedWhenInteractorStateIsEnqueuing() async throws {
         enum Call {
             case showLiveObservationAlert
         }
@@ -414,9 +415,7 @@ class CallViewModelTests: XCTestCase {
         let site: CoreSdkClient.Site = try .mock()
 
         var viewModelEnvironment: EngagementViewModel.Environment = .mock
-        viewModelEnvironment.fetchSiteConfigurations = { completion in
-            completion(.success(site))
-        }
+        viewModelEnvironment.fetchSiteConfigurations = { site }
         let viewModel: ChatViewModel = .mock(
             interactor: interactor,
             environment: viewModelEnvironment
@@ -430,23 +429,24 @@ class CallViewModelTests: XCTestCase {
             }
         }
         interactor.state = .enqueueing(.audioCall)
+
+        // Will be removed when async state observing is implemented
+        await waitUntil {
+            calls == [.showLiveObservationAlert]
+        }
         XCTAssertEqual(calls, [.showLiveObservationAlert])
     }
 
-    func test_liveObservationAllowTriggersEnqueue() throws {
+    func test_liveObservationAllowTriggersEnqueue() async throws {
         var interactorEnv: Interactor.Environment = .mock
-        interactorEnv.coreSdk.queueForEngagement = { _, _, completion in
-            completion(.success(.mock))
-        }
+        interactorEnv.coreSdk.queueForEngagement = { _, _ in .mock }
 
         let interactor: Interactor = .mock(environment: interactorEnv)
-        var alertConfig: LiveObservation.Confirmation?
+        var alertConfig: GliaWidgets.LiveObservation.Confirmation?
         let site: CoreSdkClient.Site = try .mock()
 
         var viewModelEnvironment: EngagementViewModel.Environment = .mock
-        viewModelEnvironment.fetchSiteConfigurations = { completion in
-            completion(.success(site))
-        }
+        viewModelEnvironment.fetchSiteConfigurations = { site }
         let viewModel: ChatViewModel = .mock(
             interactor: interactor,
             environment: viewModelEnvironment
@@ -463,29 +463,34 @@ class CallViewModelTests: XCTestCase {
                 XCTFail("Unexpected action \(action).")
             }
         }
+        await viewModel.start()
         interactor.state = .enqueueing(.audioCall)
-        alertConfig?.accepted()
+
+        // Will be removed when async state observing is implemented
+        await waitUntil {
+            alertConfig != nil
+        }
+        await alertConfig?.accepted()
         XCTAssertEqual(interactor.state, .enqueued(.mock, .audioCall))
     }
 
-    func test_liveObservationDeclineTriggersNone() throws {
+    func test_liveObservationDeclineTriggersNone() async throws {
         enum Call {
             case queueForEngagement
         }
         var calls: [Call] = []
         var interactorEnv: Interactor.Environment = .mock
-        interactorEnv.coreSdk.queueForEngagement = { _, _, _ in
+        interactorEnv.coreSdk.queueForEngagement = { _, _ in
             calls.append(.queueForEngagement)
+            return .mock
         }
 
         let interactor: Interactor = .mock(environment: interactorEnv)
-        var alertConfig: LiveObservation.Confirmation?
+        var alertConfig: GliaWidgets.LiveObservation.Confirmation?
         let site: CoreSdkClient.Site = try .mock()
 
         var viewModelEnvironment: EngagementViewModel.Environment = .mock
-        viewModelEnvironment.fetchSiteConfigurations = { completion in
-            completion(.success(site))
-        }
+        viewModelEnvironment.fetchSiteConfigurations = { site }
         let viewModel: ChatViewModel = .mock(
             interactor: interactor,
             environment: viewModelEnvironment
@@ -503,12 +508,18 @@ class CallViewModelTests: XCTestCase {
             }
         }
         interactor.state = .enqueueing(.audioCall)
-        alertConfig?.declined()
+
+        // Will be removed when async state observing is implemented
+        await waitUntil {
+            alertConfig != nil
+        }
+        await alertConfig?.declined()
+
         XCTAssertEqual(interactor.state, .ended(.byVisitor))
         XCTAssertTrue(calls.isEmpty)
     }
 
-    func test_proximityManagerStartsAndStops() {
+    func test_proximityManagerStartsAndStops() async {
         enum Call: Equatable { case isIdleTimerDisabled(Bool), isProximityMonitoringEnabled(Bool) }
         var calls: [Call] = []
         var env = CallViewModel.Environment.failing()
@@ -530,11 +541,11 @@ class CallViewModelTests: XCTestCase {
             environment: env,
             call: .mock(),
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .video), 
+            startWith: .engagement(mediaType: .video),
             replaceExistingEnqueueing: false
         )
 
-        viewModel?.event(.viewDidLoad)
+        await viewModel?.asyncEvent(.viewDidLoad)
 
         XCTAssertEqual(calls, [
             .isIdleTimerDisabled(true),
@@ -544,12 +555,18 @@ class CallViewModelTests: XCTestCase {
         viewModel?.interactorEvent(.stateChanged(.ended(.byVisitor)))
         viewModel = nil
 
-        XCTAssertEqual(calls, [
+        let expectedCalls: [Call] = [
             .isIdleTimerDisabled(true),
             .isProximityMonitoringEnabled(true),
             .isIdleTimerDisabled(false),
             .isProximityMonitoringEnabled(false)
-        ])
+        ]
+
+        await waitUntil {
+            calls == expectedCalls
+        }
+
+        XCTAssertEqual(calls, expectedCalls)
     }
 
     func test_showLocalVideAssignsOnHoldCallbackThatWeaklyCapturesVideoStream() {
@@ -574,7 +591,7 @@ class CallViewModelTests: XCTestCase {
             environment: .mock,
             call: call,
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .audio), 
+            startWith: .engagement(mediaType: .audio),
             replaceExistingEnqueueing: false
         )
 
@@ -636,7 +653,7 @@ class CallViewModelTests: XCTestCase {
             environment: .mock,
             call: call,
             unreadMessages: .init(with: 0),
-            startWith: .engagement(mediaType: .video), 
+            startWith: .engagement(mediaType: .video),
             replaceExistingEnqueueing: false
         )
 
@@ -656,6 +673,141 @@ class CallViewModelTests: XCTestCase {
         viewModel.interactorEvent(.updateOffer(try .init(type: .video, direction: .twoWay)))
 
         XCTAssertFalse(isLocalVideoStreamPaused)
+    }
+
+    func test_viewWillAppearReattachesVideoStreamsAddedWhileCallScreenWasMinimized() {
+        enum Attached: Equatable { case remoteVideo, localVideo }
+        var attached: [Attached] = []
+        var playedVideos: [String] = []
+
+        call = .init(.video(direction: .twoWay), environment: .mock)
+        viewModel = .init(
+            interactor: .mock(),
+            environment: .mock,
+            call: call,
+            unreadMessages: .init(with: 0),
+            startWith: .engagement(mediaType: .video),
+            replaceExistingEnqueueing: false
+        )
+
+        call.updateVideoStream(with: Self.videoStream(isRemote: true) { playedVideos.append("remote") })
+        call.updateVideoStream(with: Self.videoStream(isRemote: false) { playedVideos.append("local") })
+        playedVideos.removeAll()
+
+        viewModel.action = { action in
+            switch action {
+            case .setRemoteVideo(let streamView) where streamView != nil:
+                attached.append(.remoteVideo)
+            case .setLocalVideo(let streamView) where streamView != nil:
+                attached.append(.localVideo)
+            default:
+                break
+            }
+        }
+        viewModel.event(EngagementViewModel.Event.viewWillAppear)
+
+        XCTAssertEqual(attached, [.remoteVideo, .localVideo])
+        XCTAssertEqual(playedVideos, ["remote", "local"])
+    }
+
+    func test_viewWillAppearDoesNotReattachVideoStreamsAddedWhileCallScreenWasVisible() {
+        var attachedVideosCount = 0
+
+        call = .init(.video(direction: .twoWay), environment: .mock)
+        viewModel = .init(
+            interactor: .mock(),
+            environment: .mock,
+            call: call,
+            unreadMessages: .init(with: 0),
+            startWith: .engagement(mediaType: .video),
+            replaceExistingEnqueueing: false
+        )
+        viewModel.event(EngagementViewModel.Event.viewDidAppear)
+        call.updateVideoStream(with: Self.videoStream(isRemote: true))
+        call.updateVideoStream(with: Self.videoStream(isRemote: false))
+        viewModel.event(EngagementViewModel.Event.viewDidDisappear)
+
+        viewModel.action = { action in
+            switch action {
+            case .setRemoteVideo(let streamView) where streamView != nil,
+                 .setLocalVideo(let streamView) where streamView != nil:
+                attachedVideosCount += 1
+            default:
+                break
+            }
+        }
+        viewModel.event(EngagementViewModel.Event.viewWillAppear)
+
+        XCTAssertEqual(attachedVideosCount, 0)
+    }
+
+    func test_viewWillAppearWithoutVideoStreamsSendsNoVideoActions() {
+        var videoActionsCount = 0
+
+        call = .init(.audio, environment: .mock)
+        viewModel = .init(
+            interactor: .mock(),
+            environment: .mock,
+            call: call,
+            unreadMessages: .init(with: 0),
+            startWith: .engagement(mediaType: .audio),
+            replaceExistingEnqueueing: false
+        )
+        viewModel.action = { action in
+            switch action {
+            case .setRemoteVideo, .setLocalVideo, .setCameraFlip:
+                videoActionsCount += 1
+            default:
+                break
+            }
+        }
+
+        viewModel.event(EngagementViewModel.Event.viewWillAppear)
+
+        XCTAssertEqual(videoActionsCount, 0)
+    }
+
+    func test_startShowsConnectedStateWhenCallStartedBeforeViewLoaded() async {
+        var isConnectedShown = false
+
+        call = .init(.video(direction: .twoWay), environment: .mock)
+        viewModel = .init(
+            interactor: .mock(),
+            environment: .mock,
+            call: call,
+            unreadMessages: .init(with: 0),
+            startWith: .engagement(mediaType: .video),
+            replaceExistingEnqueueing: false
+        )
+        call.updateVideoStream(with: Self.videoStream(isRemote: true))
+        call.updateVideoStream(with: Self.videoStream(isRemote: false))
+        XCTAssertEqual(call.state.value, .started)
+
+        viewModel.action = { action in
+            if case .connected = action {
+                isConnectedShown = true
+            }
+        }
+        await viewModel.start()
+
+        XCTAssertTrue(isConnectedShown)
+    }
+
+    private static func videoStream(
+        isRemote: Bool,
+        onPlayVideo: @escaping () -> Void = {}
+    ) -> CoreSdkClient.MockVideoStreamable {
+        .mock(
+            getStreamViewFunc: { .init() },
+            playVideoFunc: onPlayVideo,
+            pauseFunc: {},
+            resumeFunc: {},
+            stopFunc: {},
+            getIsPausedFunc: { false },
+            setIsPausedFunc: { _ in },
+            getIsRemoteFunc: { isRemote },
+            setIsRemoteFunc: { _ in }
+        )
     }
 
     func test_setFlipCameraButtonVisibleWhenHasCameraDeviceManagerInvokesCallback() {
@@ -827,5 +979,143 @@ class CallViewModelTests: XCTestCase {
         XCTAssertEqual(receivedAccessibilitiesWithCallbacks[0]?.tapCallback, nil)
         XCTAssertEqual(receivedAccessibilitiesWithCallbacks[0]?.accessibility, nil)
         XCTAssertEqual(warnings, ["Unable to access camera device manager: 'cameraIsNotAccessibleOnStream'."])
+    }
+
+    @MainActor
+    func test_endSessionDoesNotFinishWhenEndingEngagementFails() async {
+        var interactorEnv = Interactor.Environment.mock
+        interactorEnv.coreSdk.endEngagement = {
+            throw CoreSdkClient.GliaCoreError.mock()
+        }
+        let interactor = Interactor.mock(environment: interactorEnv)
+        interactor.state = .engaged(.mock())
+        viewModel = .mock(interactor: interactor)
+        var isFinished = false
+        viewModel.engagementDelegate = { event in
+            if case .finished = event {
+                isFinished = true
+            }
+        }
+
+        await viewModel.endSession()
+
+        XCTAssertFalse(isFinished)
+    }
+
+    @MainActor
+    func test_endSessionFinishesWhenEndingEngagementSucceeds() async {
+        var interactorEnv = Interactor.Environment.mock
+        interactorEnv.coreSdk.endEngagement = { true }
+        let interactor = Interactor.mock(environment: interactorEnv)
+        interactor.state = .engaged(.mock())
+        viewModel = .mock(interactor: interactor)
+        var isFinished = false
+        viewModel.engagementDelegate = { event in
+            if case .finished = event {
+                isFinished = true
+            }
+        }
+
+        await viewModel.endSession()
+
+        XCTAssertTrue(isFinished)
+    }
+
+    @MainActor
+    func test_dismissingErrorAlertWhileEnqueueingEndsQueueingAndFinishes() async {
+        let interactor = Interactor.mock()
+        interactor.state = .enqueueing(.audioCall)
+        viewModel = .mock(interactor: interactor)
+        var errorAlertDismissed: (@MainActor () async -> Void)?
+        viewModel.engagementAction = { action in
+            if case let .showAlert(.error(_, dismissed)) = action {
+                errorAlertDismissed = dismissed
+            }
+        }
+        var isFinished = false
+        viewModel.engagementDelegate = { event in
+            if case .finished = event {
+                isFinished = true
+            }
+        }
+
+        viewModel.interactorEvent(.error(.mock()))
+        await errorAlertDismissed?()
+
+        XCTAssertEqual(interactor.state, .ended(.byVisitor))
+        XCTAssertTrue(isFinished)
+    }
+
+    @MainActor
+    func test_dismissingErrorAlertWhileEngagedFinishesWithoutEndingEngagement() async {
+        var interactorEnv = Interactor.Environment.mock
+        var isEndEngagementCalled = false
+        interactorEnv.coreSdk.endEngagement = {
+            isEndEngagementCalled = true
+            return true
+        }
+        let interactor = Interactor.mock(environment: interactorEnv)
+        let engagedOperator: CoreSdkClient.Operator = .mock()
+        interactor.state = .engaged(engagedOperator)
+        viewModel = .mock(interactor: interactor)
+        var errorAlertDismissed: (@MainActor () async -> Void)?
+        viewModel.engagementAction = { action in
+            if case let .showAlert(.error(_, dismissed)) = action {
+                errorAlertDismissed = dismissed
+            }
+        }
+        var isFinished = false
+        viewModel.engagementDelegate = { event in
+            if case .finished = event {
+                isFinished = true
+            }
+        }
+
+        viewModel.interactorEvent(.error(.mock()))
+        await errorAlertDismissed?()
+
+        XCTAssertEqual(interactor.state, .engaged(engagedOperator))
+        XCTAssertFalse(isEndEngagementCalled)
+        XCTAssertTrue(isFinished)
+    }
+
+    func test_deniedMicrophoneShowsMicrophoneSettingsAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "denied", error: CoreSdkClient.MediaError.permissionDenied)
+
+        XCTAssertEqual(shownAlert(for: .audioStreamError(error)), .microphoneSettings())
+    }
+
+    func test_otherAudioErrorShowsErrorAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "unexpected status code: 403", error: CoreSdkClient.GeneralError.internalError)
+
+        XCTAssertEqual(shownAlert(for: .audioStreamError(error)), .error(error: error))
+    }
+
+    func test_deniedCameraShowsCameraSettingsAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "denied", error: CoreSdkClient.MediaError.permissionDenied)
+
+        XCTAssertEqual(shownAlert(for: .videoStreamError(error)), .cameraSettings())
+    }
+
+    func test_otherVideoErrorShowsErrorAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "network", error: CoreSdkClient.GeneralError.networkError)
+
+        XCTAssertEqual(shownAlert(for: .videoStreamError(error)), .error(error: error))
+    }
+}
+
+private extension CallViewModelTests {
+    func shownAlert(for event: InteractorEvent) -> AlertInputType? {
+        let viewModel: CallViewModel = .mock()
+        var alert: AlertInputType?
+        viewModel.engagementAction = { action in
+            if case let .showAlert(input) = action {
+                alert = input
+            }
+        }
+
+        viewModel.interactorEvent(event)
+
+        return alert
     }
 }

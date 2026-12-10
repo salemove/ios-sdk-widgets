@@ -123,6 +123,48 @@ final class EngagementCoordinatorTests: XCTestCase {
         XCTAssertNotNil(surveyViewController)
     }
 
+    @MainActor
+    func test_failedSurveySubmitPresentsNoAlert() async throws {
+        var submitCount = 0
+        var alertLogMessages: [String] = []
+        var alertLog = CoreSdkClient.Logger.mock
+        alertLog.prefixedClosure = { _ in alertLog }
+        alertLog.infoClosure = { message, _, _, _ in alertLogMessages.append("\(message)") }
+        var warningLogMessages: [String] = []
+        var coordinatorLog = CoreSdkClient.Logger.mock
+        coordinatorLog.prefixedClosure = { _ in coordinatorLog }
+        coordinatorLog.warningClosure = { message, _, _, _ in warningLogMessages.append("\(message)") }
+        coordinator = createCoordinator(
+            with: .direct(kind: .chat),
+            environment: .mock(
+                submitSurveyAnswer: { _, _, _ in
+                    submitCount += 1
+                    throw CoreSdkClient.GliaCoreError(reason: "Submit failed")
+                },
+                log: coordinatorLog,
+                alertManager: .mock(environment: .mock(log: alertLog))
+            )
+        )
+        let survey: CoreSdkClient.Survey = try .mock()
+        let engagement: CoreSdkClient.Engagement = .mock(
+            fetchSurvey: { _, completion in completion(.success(survey)) },
+            actionOnEnd: .showSurvey
+        )
+        coordinator.interactor.environment.coreSdk.getCurrentEngagement = { engagement }
+        coordinator.interactor.onEngagementChanged(engagement)
+        coordinator.interactor.end(with: .operatorHungUp)
+        coordinator.interactor.onEngagementChanged(nil)
+        coordinator.end(surveyPresentation: .presentSurvey)
+        let surveyViewController = try XCTUnwrap(coordinator.gliaPresenter.topMostViewController as? Survey.ViewController)
+
+        await surveyViewController.props.submit(surveyViewController.props)
+        await waitUntil { !warningLogMessages.isEmpty }
+
+        XCTAssertEqual(submitCount, 1)
+        XCTAssertEqual(alertLogMessages, [])
+        XCTAssertEqual(warningLogMessages, ["Submitting survey answers failed: Submit failed"])
+    }
+
     func test_endChatWithoutSurvey() throws {
         var calledEvents: [EngagementCoordinator.DelegateEvent] = []
 
@@ -300,6 +342,33 @@ final class EngagementCoordinatorTests: XCTestCase {
         XCTAssertEqual(calledEvents.count, 1)
         XCTAssertEqual(calledEvents.first, .started)
     }
+
+    // End
+
+    func test_endCallsDismissalCompletionWhenGliaViewControllerIsMissing() {
+        XCTAssertNil(coordinator.gliaViewController)
+        var dismissalCompletionCallCount = 0
+
+        coordinator.end(surveyPresentation: .doNotPresentSurvey) {
+            dismissalCompletionCallCount += 1
+        }
+
+        XCTAssertEqual(dismissalCompletionCallCount, 1)
+    }
+
+    func test_endCallsDismissalCompletionAfterDismissingGliaViewController() {
+        var calledEvents: [EngagementCoordinator.DelegateEvent] = []
+        coordinator.delegate = { calledEvents.append($0) }
+        coordinator.start()
+        var dismissalCompletionCallCount = 0
+
+        coordinator.end(surveyPresentation: .doNotPresentSurvey) {
+            dismissalCompletionCallCount += 1
+        }
+
+        XCTAssertEqual(dismissalCompletionCallCount, 1)
+        XCTAssertEqual(calledEvents.last, .closed)
+    }
 }
 
 extension EngagementCoordinatorTests {
@@ -312,9 +381,10 @@ extension EngagementCoordinatorTests {
 
     func createCoordinator(
         with engagementLaunching: EngagementCoordinator.EngagementLaunching,
-        engagementRestorationState: @escaping () -> (EngagementRestorationState) = { .none }
+        engagementRestorationState: @escaping () -> (EngagementRestorationState) = { .none },
+        environment: EngagementCoordinator.Environment = .mock()
     ) -> EngagementCoordinator {
-        var env = EngagementCoordinator.Environment.mock()
+        var env = environment
         env.dismissManager.dismissViewControllerAnimateWithCompletion = { _, _, completion in
             completion?()
         }

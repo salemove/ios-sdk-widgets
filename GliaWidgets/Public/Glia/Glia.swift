@@ -1,6 +1,25 @@
-import GliaCoreSDK
+@_spi(GliaWidgets) internal import GliaCoreSDK
 import Combine
 import UIKit
+
+/// Log levels available for Widgets SDK diagnostic output.
+@_spi(CortexFinancial)
+public enum LogLevel: Int {
+    /// Disables diagnostic output.
+    case none
+
+    /// Emits errors only.
+    case error
+
+    /// Emits warnings and errors.
+    case warning
+
+    /// Emits informational messages, warnings, and errors.
+    case info
+
+    /// Emits all diagnostic messages.
+    case debug
+}
 
 /// Engagement media type.
 public enum EngagementKind: Equatable {
@@ -19,7 +38,7 @@ public enum EngagementKind: Equatable {
 extension EngagementKind {
     /// This initializer makes instance of `EngagementKind`
     /// to reflect `MediaState` from Core SDK.
-    init(media: Engagement.Media) {
+    init(media: CoreSdkClient.Engagement.Media) {
         switch (media.audio, media.video) {
         case (_, .some):
             self = .videoCall
@@ -134,7 +153,7 @@ public class Glia {
             },
             theme: theme,
             assetBuilder: { [weak self] in self?.assetsBuilder ?? .standard },
-            onEvent: onEvent,
+            onEvent: { [weak self] event in self?.onEvent?(event) },
             loggerPhase: loggerPhase,
             alertManager: alertManager
         )
@@ -157,6 +176,9 @@ public class Glia {
     var features: Features?
 
     private(set) var configuration: Configuration?
+    // The SDK is configured once per application lifetime. `configuration` is
+    // erased while Core is being configured, so a separate flag covers that window.
+    private var isConfiguring = false
     var cancelBag = Set<AnyCancellable>()
 
     // Indicates whether at least one of two conditions is correct:
@@ -201,8 +223,7 @@ public class Glia {
         )
         queuesMonitor = .init(environment: .init(
             getQueues: environment.coreSdk.getQueues,
-            subscribeForQueuesUpdates: environment.coreSdk.subscribeForQueuesUpdates,
-            unsubscribeFromUpdates: environment.coreSdk.unsubscribeFromUpdates,
+            queueUpdatesStream: environment.coreSdk.queueUpdatesStream,
             logger: loggerPhase.logger
         ))
         alertManager = .init(
@@ -229,14 +250,13 @@ public class Glia {
                     self.loggerPhase.logger.prefixed(Self.self).info(
                         "Chat transcript is opened from Secure Conversation push notification message"
                     )
-                    let engagementLauncher = try? self.getEngagementLauncher(queueIds: [senderQueueId].compactMap { $0 })
+                    let engagementLauncher = try? self.getEngagementLauncher(queueId: senderQueueId)
                     try? engagementLauncher?.startSecureMessaging(initialScreen: .chatTranscript)
                 }
                 .store(in: &cancelBag)
         }
     }
 
-    // swiftlint:disable function_body_length
     /// Setup SDK using specific engagement configuration without starting the engagement.
     /// - Parameters:
     ///   - configuration: Engagement configuration.
@@ -247,7 +267,12 @@ public class Glia {
     ///   - completion: Completion handler that will be fired once configuration is
     ///     complete.
     ///
+    /// The SDK can be configured only once per application lifetime. A second
+    /// call throws `GliaError.sdkIsAlreadyConfigured`, also while the first
+    /// configuration is still in progress. A failed configuration can be retried.
+    ///
     /// - Throws:
+    ///   - `GliaError.sdkIsAlreadyConfigured`
     ///   - `GliaError.configuringDuringEngagementIsNotAllowed`
     ///   - `ConfigurationError`
     ///
@@ -259,12 +284,54 @@ public class Glia {
         features: Features = .all,
         completion: @escaping (Result<Void, Error>) -> Void
     ) throws {
+        try prepareForConfiguration(
+            configuration: configuration,
+            theme: theme,
+            uiConfig: uiConfig,
+            assetsBuilder: assetsBuilder,
+            features: features,
+            methodParams: ["configuration", "theme", "uiConfig", "assetsBuilder", "features", "completion"]
+        )
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.completeConfiguration(
+                    configuration: configuration,
+                    uiConfig: uiConfig,
+                    features: features
+                )
+                await MainActor.run {
+                    completion(.success(()))
+                }
+            } catch {
+                await MainActor.run {
+                    completion(.failure(error))
+                }
+            }
+        }
+    }
+
+    private func prepareForConfiguration(
+        configuration: Configuration,
+        theme: Theme,
+        uiConfig: RemoteConfiguration?,
+        assetsBuilder: RemoteConfiguration.AssetsBuilder,
+        features: Features,
+        methodParams: [String]
+    ) throws {
         environment.openTelemetry.logger.logMethodUse(
             sdkType: .widgetsSdk,
             className: Self.self,
             methodName: "configure",
-            methodParams: ["configuration", "theme", "uiConfig", "assetsBuilder", "features", "completion"]
+            methodParams: methodParams
         )
+
+        guard self.configuration == nil, !isConfiguring else {
+            let error = GliaError.sdkIsAlreadyConfigured
+            environment.openTelemetry.logger.e(.widgetsSdkConfigured, error: error)
+            throw error
+        }
 
         guard environment.coreSdk.getNonTransferredSecureConversationEngagement() == nil else {
             let error = GliaError.configuringDuringEngagementIsNotAllowed
@@ -291,6 +358,7 @@ public class Glia {
         // second-time configuration has not been complete, but `startEngagement`
         // is fired and SDK has previous `configuration`.
         self.configuration = nil
+        self.isConfiguring = true
         self.engagementRestorationState = .none
 
         alertManager.overrideTheme(theme)
@@ -305,86 +373,7 @@ public class Glia {
                 self.onEvent?(.ended)
             }
         }
-
-        try environment.coreSDKConfigurator.configureWithConfiguration(configuration) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success:
-                defer {
-                    self.loggerPhase.logger.prefixed(Self.self).info("Initialize Glia Widgets SDK")
-                    if uiConfig != nil {
-                        self.loggerPhase.logger.remoteLogger?.prefixed(Self.self)
-                            .info("Setting Unified UI Config")
-                    }
-                }
-                // Storing `configuration` needs to be done once configuring SDK is complete
-                // Otherwise integrator can call `configure` and `startEngagement`
-                // asynchronously, without waiting configuration completion.
-                self.configuration = configuration
-
-                let interactor = self.setupInteractor(configuration: configuration)
-                self.interactor = interactor
-                self.callVisualizer.startObservingInteractorEvents()
-
-                let getRemoteString = self.environment.coreSdk.localeProvider.getRemoteString
-                self.stringProvidingPhase = .configured(getRemoteString)
-
-                // Configuration completion handler has to be called in any case,
-                // at the end of the scope, whether there's ongoing engagement or not.
-                defer {
-                    // PendingInteraction is essential part of SC flow, so it's not
-                    // valid to consider SDK configured if PI is not created.
-                    do {
-                        pendingInteraction = try .init(environment: .init(
-                            client: environment.coreSdk,
-                            interactorPublisher: Just(interactor).eraseToAnyPublisher()
-                        ))
-                        startObservingInteractorEvents()
-                        environment.openTelemetry.logger.i(.widgetsSdkConfigured)
-                        completion(.success(()))
-                    } catch let error as SecureConversations.PendingInteraction.Error {
-                        switch error {
-                        case .subscriptionFailure:
-                            completion(.failure(GliaError.internalEventSubscriptionFailure))
-                        }
-                    } catch {
-                        completion(.failure(GliaError.internalError))
-                    }
-                }
-
-                guard let currentEngagement = self.environment.coreSdk.getNonTransferredSecureConversationEngagement() else { return }
-
-                if currentEngagement.source == .callVisualizer {
-                    self.callVisualizer.handleRestoredEngagement()
-                } else {
-                    self.restoreOngoingEngagement(
-                        configuration: configuration,
-                        currentEngagement: currentEngagement,
-                        interactor: interactor,
-                        features: features,
-                        maximize: false
-                    )
-                }
-            case .failure(let error):
-                typealias ProcessError = CoreSdkClient.ConfigurationProcessError
-                var errorForCompletion: GliaError = .internalError
-
-                // To avoid the integrator having to figure out if an error is a `GliaError`
-                // or a `ConfigurationProcessError`, the `ConfigurationProcessError` is translated
-                // into a `GliaError`.
-                if let processError = error as? ProcessError {
-                    if processError == .localeRetrieval {
-                        errorForCompletion = GliaError.invalidLocale
-                    }
-                }
-                loggerPhase.logger.error("Glia Widgets SDK initialization failed")
-                debugPrint("💥 Core SDK configuration is not valid. Unexpected error='\(error)'.")
-                completion(.failure(errorForCompletion))
-            }
-        }
     }
-    // swiftlint:enable function_body_length
-
     /// Minimizes engagement view if ongoing engagement exists.
     /// Use this function to minimize the engagement view programmatically
     /// during ongoing engagement. If you do so, the chat bubble appears.
@@ -429,29 +418,38 @@ public class Glia {
         self.messageRenderer = messageRenderer
     }
 
-    /// Clear visitor session
+    /// Clears everything the SDK knows about the current visitor and starts over with a new anonymous one.
     ///
-    /// - Parameters:
-    ///   - completion: Completion handler.
+    /// Leaves the queue or ends the ongoing engagement and closes its UI without a survey,
+    /// de-authenticates the visitor, unsubscribes them from Secure Conversations push
+    /// notifications and clears the visitor session.
     ///
-    /// - Important: Note, that in case of ongoing engagement, `clearVisitorSession` must be called
-    ///   after ending engagement, because `GliaError.clearingVisitorSessionDuringEngagementIsNotAllowed`
-    ///   will occur otherwise.
-    ///
-    public func clearVisitorSession(_ completion: @escaping (Result<Void, Error>) -> Void) {
+    /// The visitor is forgotten locally before the method returns, whatever the network state.
+    /// Leaving the queue, ending the engagement and the push notification unsubscribe are then
+    /// sent to the backend on a best-effort basis: leaving the queue and ending the engagement
+    /// are retried once after a network failure, and failures are only logged.
+    @MainActor
+    public func clearVisitorData() {
         environment.openTelemetry.logger.logMethodUse(
             sdkType: .widgetsSdk,
             className: Self.self,
-            methodName: "clearVisitorSession",
-            methodParams: ["completion"]
+            methodName: "clearVisitorData",
+            methodParams: []
         )
-        loggerPhase.logger.prefixed(Self.self).info("Clear visitor session")
-        guard environment.coreSdk.getNonTransferredSecureConversationEngagement() == nil else {
-            completion(.failure(GliaError.clearingVisitorSessionDuringEngagementIsNotAllowed))
-            return
+        loggerPhase.logger.prefixed(Self.self).info("Clear visitor data")
+
+        let ongoingEngagement = environment.coreSdk.getNonTransferredSecureConversationEngagement()
+        let hadOngoingInteraction = ongoingEngagement != nil || interactor?.state.isQueueing == true
+        let endedCallVisualizerEngagement = ongoingEngagement.map { $0.source == .callVisualizer } ?? false
+
+        // Core must drop the engagement first: closing the UI while Core still holds it
+        // restores the engagement as a bubble.
+        environment.coreSdk.clearSession(true)
+        closeEngagementUI(endedCallVisualizerEngagement: endedCallVisualizerEngagement)
+        // Call Visualizer reports `.ended` itself when its session ends.
+        if hadOngoingInteraction, !endedCallVisualizerEngagement {
+            onEvent?(.ended)
         }
-        environment.coreSdk.clearSession()
-        completion(.success(()))
     }
 
     /// Fetch current Visitor's information.
@@ -466,10 +464,9 @@ public class Glia {
     /// If the request is unsuccessful for any reason then the completion will have an Error.
     /// The Error may have one of the following causes:
     ///
-    /// - `GliaCoreSDK.GeneralError.internalError`
-    /// - `GliaCoreSDK.GeneralError.networkError`
-    /// - `GliaCoreSDK.ConfigurationError.invalidSite`
-    /// - `GliaCoreSDK.ConfigurationError.invalidEnvironment`
+    /// - An internal SDK error.
+    /// - A network error.
+    /// - An invalid site or environment configuration.
     /// - `GliaError.sdkIsNotConfigured`
     ///
     /// - Important: Note, that in case of engagement has not been started yet,
@@ -477,17 +474,14 @@ public class Glia {
     ///   this method, because `GliaError.sdkIsNotConfigured` will occur otherwise.
     ///
     public func getVisitorInfo(completion: @escaping (Result<VisitorInfo, Error>) -> Void) {
-        environment.openTelemetry.logger.logMethodUse(
-            sdkType: .widgetsSdk,
-            className: Self.self,
-            methodName: "getVisitorInfo",
-            methodParams: ["completion"]
-        )
-        guard configuration != nil else {
-            completion(.failure(GliaError.sdkIsNotConfigured))
-            return
+        Task { @MainActor in
+            do {
+                let visitorInfo = try await getVisitorInfo()
+                completion(.success(visitorInfo))
+            } catch {
+                completion(.failure(error))
+            }
         }
-        environment.coreSdk.getVisitorInfo(completion)
     }
 
     /// Update current Visitor's information.
@@ -508,10 +502,9 @@ public class Glia {
     /// If the request is unsuccessful for any reason then the completion will have an Error.
     /// The Error may have one of the following causes:
     ///
-    /// - `GliaCoreSDK.GeneralError.internalError`
-    /// - `GliaCoreSDK.GeneralError.networkError`
-    /// - `GliaCoreSDK.ConfigurationError.invalidSite`
-    /// - `GliaCoreSDK.ConfigurationError.invalidEnvironment`
+    /// - An internal SDK error.
+    /// - A network error.
+    /// - An invalid site or environment configuration.
     /// - `GliaError.sdkIsNotConfigured`
     ///
     /// - Important: Note, that in case of engagement has not been started yet,
@@ -522,59 +515,23 @@ public class Glia {
         _ info: VisitorInfoUpdate,
         completion: @escaping (Result<Bool, Error>) -> Void
     ) {
-        environment.openTelemetry.logger.logMethodUse(
-            sdkType: .widgetsSdk,
-            className: Self.self,
-            methodName: "updateVisitorInfo",
-            methodParams: ["info", "completion"]
-        )
-        guard configuration != nil else {
-            completion(.failure(GliaError.sdkIsNotConfigured))
-            return
+        Task { @MainActor in
+            do {
+                let result = try await updateVisitorInfo(info)
+                completion(.success(result))
+            } catch {
+                completion(.failure(error))
+            }
         }
-        environment.coreSdk.updateVisitorInfo(info, completion)
     }
 
     /// Ends active engagement if existing and closes Widgets SDK UI (includes bubble).
     public func endEngagement(_ completion: @escaping (Result<Void, Error>) -> Void) {
-        environment.openTelemetry.logger.logMethodUse(
-            sdkType: .widgetsSdk,
-            className: Self.self,
-            methodName: "endEngagement",
-            methodParams: ["completion"]
-        )
-        loggerPhase.logger.prefixed(Self.self).info("End engagement by integrator")
-
-        guard configuration != nil else {
-            completion(.failure(GliaError.sdkIsNotConfigured))
-            return
-        }
-
-        guard let interactor else {
-            onEvent?(.ended)
-            completion(.success(()))
-            return
-        }
-
-        interactor.endSession { [weak self] result in
-            guard let self else { return }
-
-            switch result {
-            case .success:
-                guard let rootCoordinator = self.rootCoordinator else {
-                    self.onEvent?(.ended)
-                    completion(.success(()))
-                    return
-                }
-
-                rootCoordinator.popCoordinator()
-                rootCoordinator.end(
-                    surveyPresentation: .doNotPresentSurvey,
-                    dismissalCompletion: {
-                        completion(.success(()))
-                    }
-                )
-            case .failure(let error):
+        Task { @MainActor in
+            do {
+                try await endEngagement()
+                completion(.success(()))
+            } catch {
                 completion(.failure(error))
             }
         }
@@ -588,22 +545,11 @@ public class Glia {
     ///   - completion: A callback that will return the Result struct with `Queue` list or `GliaCoreError`.
     ///
     public func getQueues(_ completion: @escaping (Result<[Queue], Error>) -> Void) {
-        environment.openTelemetry.logger.logMethodUse(
-            sdkType: .widgetsSdk,
-            className: Self.self,
-            methodName: "getQueues",
-            methodParams: ["completion"]
-        )
-        guard configuration != nil else {
-            completion(.failure(GliaError.sdkIsNotConfigured))
-            return
-        }
-
-        environment.coreSdk.getQueues { result in
-            switch result {
-            case let .success(queues):
+        Task { @MainActor in
+            do {
+                let queues = try await getQueues()
                 completion(.success(queues))
-            case let .failure(error):
+            } catch {
                 completion(.failure(error))
             }
         }
@@ -615,7 +561,7 @@ public class Glia {
     /// - level: One of the 'LogLevel' values that the logger should use
     ///
     @_spi(CortexFinancial)
-    public func configureLogLevel(level: GliaCoreSDK.LogLevel) {
+    public func configureLogLevel(level: LogLevel) {
         environment.openTelemetry.logger.logMethodUse(
             sdkType: .widgetsSdk,
             className: Self.self,
@@ -629,6 +575,121 @@ public class Glia {
 
 // MARK: - Internal
 extension Glia {
+    func completeConfiguration(
+        configuration: Configuration,
+        uiConfig: RemoteConfiguration?,
+        features: Features
+    ) async throws {
+        defer { isConfiguring = false }
+        do {
+            try await environment.coreSDKConfigurator.configureWithConfiguration(configuration)
+        } catch {
+            throw mapCoreSDKConfigurationFailure(error)
+        }
+        try await MainActor.run {
+            try handleCoreSDKConfigured(
+                configuration: configuration,
+                uiConfig: uiConfig,
+                features: features
+            )
+        }
+    }
+
+    @MainActor
+    func handleCoreSDKConfigured(
+        configuration: Configuration,
+        uiConfig: RemoteConfiguration?,
+        features: Features
+    ) throws {
+        defer {
+            loggerPhase.logger.prefixed(Self.self).info("Initialize Glia Widgets SDK")
+            if uiConfig != nil {
+                loggerPhase.logger.remoteLogger?.prefixed(Self.self)
+                    .info("Setting Unified UI Config")
+            }
+        }
+        // Storing `configuration` needs to be done once configuring SDK is complete
+        // Otherwise integrator can call `configure` and `startEngagement`
+        // asynchronously, without waiting configuration completion.
+        self.configuration = configuration
+
+        let interactor = setupInteractor(configuration: configuration)
+        self.interactor = interactor
+        callVisualizer.startObservingInteractorEvents()
+
+        let getRemoteString = environment.coreSdk.localeProvider.getRemoteString
+        stringProvidingPhase = .configured(getRemoteString)
+
+        // PendingInteraction is essential part of SC flow, so it's not
+        // valid to consider SDK configured if PI is not created.
+        do {
+            pendingInteraction = try .init(environment: .init(
+                client: environment.coreSdk,
+                interactorPublisher: Just(interactor).eraseToAnyPublisher()
+            ))
+        } catch let error as SecureConversations.PendingInteraction.Error {
+            switch error {
+            case .subscriptionFailure:
+                throw GliaError.internalEventSubscriptionFailure
+            }
+        } catch {
+            throw GliaError.internalError
+        }
+        startObservingInteractorEvents()
+        environment.openTelemetry.logger.i(.widgetsSdkConfigured)
+
+        guard let currentEngagement = environment.coreSdk.getNonTransferredSecureConversationEngagement() else { return }
+
+        if currentEngagement.source == .callVisualizer {
+            Task { @MainActor in
+                await callVisualizer.handleRestoredEngagement()
+            }
+        } else {
+            let viewFactory = startRestoringOngoingEngagement(
+                configuration: configuration,
+                currentEngagement: currentEngagement,
+                interactor: interactor,
+                features: features,
+                maximize: false
+            )
+            Task { @MainActor [weak self] in
+                await self?.showSnackBarIfNeeded(viewFactory: viewFactory)
+            }
+        }
+    }
+
+    func mapCoreSDKConfigurationFailure(_ error: Error) -> Error {
+        typealias ProcessError = CoreSdkClient.ConfigurationProcessError
+        var errorForCompletion: GliaError = .internalError
+
+        // To avoid the integrator having to figure out if an error is a `GliaError`
+        // or a `ConfigurationProcessError`, the `ConfigurationProcessError` is translated
+        // into a `GliaError`.
+        if let processError = error as? ProcessError {
+            if processError == .localeRetrieval {
+                errorForCompletion = GliaError.invalidLocale
+            }
+        }
+        let failure = ConfigurationFailure(error)
+        if error is CoreSdkClient.ConfigurationError {
+            // Thrown before Core is configured, so the remote logger has no endpoint yet
+            // and OTel is the only channel that can carry it. These are integrator input
+            // errors, hence warning.
+            environment.openTelemetry.logger.w(
+                .widgetsSdkConfigured,
+                message: failure.logMessage
+            )
+        }
+        switch failure.level {
+        case .warning:
+            loggerPhase.logger.warning(failure.logMessage)
+        case .error:
+            loggerPhase.logger.error(failure.logMessage)
+        }
+        loggerPhase.logger.prefixed(Self.self).debug("Core SDK configuration is not valid. Unexpected error='\(error)'.")
+        return errorForCompletion
+    }
+
     @discardableResult
     func setupInteractor(
         configuration: Configuration
@@ -664,12 +725,180 @@ extension Glia {
                 case .engaged = interactorState
             else { return }
 
-            self?.restoreOngoingEngagementIfPresent()
+            Task { @MainActor in
+                await self?.restoreOngoingEngagementIfPresent()
+            }
         }
     }
 
     func stopObservingInteractorEvents() {
         interactor?.removeObserver(self)
+    }
+}
+
+public extension Glia {
+    /// Sets up the SDK with a specific engagement configuration without
+    /// starting an engagement.
+    ///
+    /// This method completes after the Core SDK is configured, the Widgets SDK
+    /// state is prepared, and an existing engagement, if available, has been
+    /// restored. The Live Observation snack bar for a restored engagement may
+    /// still be shown after this method returns.
+    ///
+    /// - Parameters:
+    ///   - configuration: Engagement configuration.
+    ///   - theme: A custom theme to use with engagements.
+    ///   - uiConfig: Remote UI configuration.
+    ///   - assetsBuilder: Provides assets for remote configuration.
+    ///   - features: Set of features to enable in the SDK.
+    /// The SDK can be configured only once per application lifetime. A second
+    /// call throws `GliaError.sdkIsAlreadyConfigured`, also while the first
+    /// configuration is still in progress. A failed configuration can be retried.
+    ///
+    /// - Throws:
+    ///   - `GliaError.sdkIsAlreadyConfigured` if the SDK is already configured
+    ///     or configuration is in progress.
+    ///   - `GliaError.configuringDuringEngagementIsNotAllowed` if a
+    ///     non-transferred secure conversation is active.
+    ///   - `ConfigurationError` if Core SDK configuration fails.
+    @MainActor
+    func configure(
+        with configuration: Configuration,
+        theme: Theme = Theme(),
+        uiConfig: RemoteConfiguration? = nil,
+        assetsBuilder: RemoteConfiguration.AssetsBuilder = .standard,
+        features: Features = .all
+    ) async throws {
+        try prepareForConfiguration(
+            configuration: configuration,
+            theme: theme,
+            uiConfig: uiConfig,
+            assetsBuilder: assetsBuilder,
+            features: features,
+            methodParams: ["configuration", "theme", "uiConfig", "assetsBuilder", "features"]
+        )
+        try await completeConfiguration(
+            configuration: configuration,
+            uiConfig: uiConfig,
+            features: features
+        )
+    }
+
+    /// Fetches the current visitor's information.
+    ///
+    /// The returned information is available to operators observing or
+    /// interacting with the visitor and can provide additional visitor context.
+    ///
+    /// - Returns: Current visitor information.
+    /// - Throws:
+    ///   - `GliaError.sdkIsNotConfigured` if the SDK has not been configured.
+    ///   - An internal SDK error.
+    ///   - A network error.
+    ///   - An invalid site or environment configuration.
+    @MainActor
+    func getVisitorInfo() async throws -> VisitorInfo {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "getVisitorInfo",
+            methodParams: []
+        )
+        guard configuration != nil else {
+            throw GliaError.sdkIsNotConfigured
+        }
+        return try await environment.coreSdk.getVisitorInfo()
+    }
+
+    /// Updates the current visitor's information.
+    ///
+    /// The provided information is available to operators observing or
+    /// interacting with the visitor. Custom attributes can also provide
+    /// additional context, such as account type or visitor priority.
+    ///
+    /// - Parameter info: Visitor information to update.
+    /// - Returns: `true` when the visitor information was updated.
+    /// - Throws:
+    ///   - `GliaError.sdkIsNotConfigured` if the SDK has not been configured.
+    ///   - An internal SDK error.
+    ///   - A network error.
+    ///   - An invalid site or environment configuration.
+    @MainActor
+    func updateVisitorInfo(_ info: VisitorInfoUpdate) async throws -> Bool {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "updateVisitorInfo",
+            methodParams: ["info"]
+        )
+        guard configuration != nil else {
+            throw GliaError.sdkIsNotConfigured
+        }
+        return try await environment.coreSdk.updateVisitorInfo(info)
+    }
+
+    /// Ends the active engagement and closes the Widgets SDK UI, including the
+    /// bubble.
+    ///
+    /// This method performs UI teardown on the main actor.
+    ///
+    /// - Throws:
+    ///   - `GliaError.sdkIsNotConfigured` if the SDK has not been configured.
+    ///   - Any error produced while ending the active interactor session.
+    @MainActor
+    func endEngagement() async throws {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "endEngagement",
+            methodParams: []
+        )
+        loggerPhase.logger.prefixed(Self.self).info("End engagement by integrator")
+
+        guard configuration != nil else {
+            throw GliaError.sdkIsNotConfigured
+        }
+
+        guard let interactor else {
+            onEvent?(.ended)
+            return
+        }
+
+        try await interactor.endSession()
+
+        guard let rootCoordinator else {
+            onEvent?(.ended)
+            return
+        }
+
+        rootCoordinator.popCoordinator()
+        await withCheckedContinuation { continuation in
+            rootCoordinator.end(
+                surveyPresentation: .doNotPresentSurvey,
+                dismissalCompletion: {
+                    continuation.resume()
+                }
+            )
+        }
+    }
+
+    /// Fetches all queues for the configured site.
+    ///
+    /// - Returns: Queue list for the configured site.
+    /// - Throws:
+    ///   - `GliaError.sdkIsNotConfigured` if the SDK has not been configured.
+    ///   - Any Core SDK error produced while fetching queues.
+    @MainActor
+    func getQueues() async throws -> [Queue] {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "getQueues",
+            methodParams: []
+        )
+        guard configuration != nil else {
+            throw GliaError.sdkIsNotConfigured
+        }
+        return try await environment.coreSdk.getQueues()
     }
 }
 

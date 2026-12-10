@@ -309,6 +309,12 @@ internal enum Localization {
         }
       }
     }
+    internal enum OlderMessagesLoaded {
+      internal enum Accessibility {
+        /// Older messages loaded
+        internal static var announcement: String { Localization.tr("Localizable", "chat.older_messages_loaded.accessibility.announcement", fallback: "Older messages loaded") }
+      }
+    }
     internal enum OperatorAvatar {
       internal enum Accessibility {
         /// Operator Picture
@@ -659,12 +665,6 @@ internal enum Localization {
       internal enum CameraAccess {
         /// Allow access to your camera in 'Settings' - 'Privacy & Security' - 'Camera'
         internal static var message: String { Localization.tr("Localizable", "ios.alert.camera_access.message", fallback: "Allow access to your camera in 'Settings' - 'Privacy & Security' - 'Camera'") }
-      }
-      internal enum ExpiredAccessToken {
-        /// Please restart the app and log in again.
-        internal static var message: String { Localization.tr("Localizable", "ios.alert.expired_access_token.message", fallback: "Please restart the app and log in again.") }
-        /// Authentication issue
-        internal static var title: String { Localization.tr("Localizable", "ios.alert.expired_access_token.title", fallback: "Authentication issue") }
       }
       internal enum MediaSource {
         /// This media source is not available on your device

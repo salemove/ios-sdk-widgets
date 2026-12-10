@@ -1,3 +1,4 @@
+@_spi(GliaWidgets) internal import GliaCoreSDK
 import Foundation
 import UIKit
 
@@ -9,6 +10,7 @@ class CallViewModel: EngagementViewModel, ViewModel {
     private let startWith: StartAction
     private let durationCounter: CallDurationCounter
     private let unreadMessages: ObservableValue<Int>
+    private var hasVideoChangedWhileViewInactive = false
 
     /// Speaker button state used for logging.
     private(set) var loggedSpeakerButtonOnState: Bool = false {
@@ -74,17 +76,23 @@ class CallViewModel: EngagementViewModel, ViewModel {
         environment.proximityManager.stop()
     }
 
-    func event(_ event: Event) {
+    func asyncEvent(_ event: AsyncEvent) async {
         switch event {
         case .viewDidLoad:
-            start()
+            await start()
+        }
+    }
+
+    func event(_ event: Event) {
+        switch event {
         case .callButtonTapped(let button):
             callButtonTapped(button)
         }
     }
 
-    override func start() {
-        super.start()
+    @MainActor
+    override func start() async {
+        await super.start()
 
         subscribeOnNetworkReachabilityChanges()
         subscribeOnCallQualityChanges()
@@ -106,6 +114,12 @@ class CallViewModel: EngagementViewModel, ViewModel {
             update(for: interactor.state)
         }
 
+        // The call can start while the Call screen is minimized and its view is not loaded yet;
+        // the `.started` transition then happened with no view to update.
+        if call.state.value == .started {
+            showConnected()
+        }
+
         switch startWith {
         case .engagement:
             break
@@ -116,6 +130,13 @@ class CallViewModel: EngagementViewModel, ViewModel {
         }
     }
 
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        guard hasVideoChangedWhileViewInactive else { return }
+        hasVideoChangedWhileViewInactive = false
+        reattachVideoStreams()
+    }
+
     override func update(for state: InteractorState) {
         super.update(for: state)
 
@@ -124,7 +145,9 @@ class CallViewModel: EngagementViewModel, ViewModel {
             action?(.queue)
         case .engaged:
             showConnecting()
-            showSnackBarIfNeeded()
+            Task {
+                await showSnackBarIfNeeded()
+            }
         case .ended:
             call.end()
         default:
@@ -229,18 +252,15 @@ class CallViewModel: EngagementViewModel, ViewModel {
         }
     }
 
-    func showSnackBarIfNeeded() {
-        environment.fetchSiteConfigurations { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case let .success(site):
-                guard site.mobileObservationEnabled == true else { return }
-                guard site.mobileObservationIndicationEnabled == true else { return }
-                let style = self.environment.viewFactory.theme.call.snackBar
-                self.engagementAction?(.showSnackBarView(dismissTiming: .default, style: style))
-            default: return
-            }
-        }
+    @MainActor
+    func showSnackBarIfNeeded() async {
+        do {
+            let site = try await environment.fetchSiteConfigurations()
+            guard site.mobileObservationEnabled == true else { return }
+            guard site.mobileObservationIndicationEnabled == true else { return }
+            let style = self.environment.viewFactory.theme.call.snackBar
+            self.engagementAction?(.showSnackBarView(dismissTiming: .default, style: style))
+        } catch {}
     }
 
     override func interactorEvent(_ event: InteractorEvent) {
@@ -251,10 +271,10 @@ class CallViewModel: EngagementViewModel, ViewModel {
             call.updateAudioStream(with: stream)
         case .videoStreamAdded(let stream):
             call.updateVideoStream(with: stream)
-        case .audioStreamError:
-            engagementAction?(.showAlert(.microphoneSettings()))
-        case .videoStreamError:
-            engagementAction?(.showAlert(.cameraSettings()))
+        case let .audioStreamError(error):
+            engagementAction?(.showAlert(error.isMediaPermissionDenied ? .microphoneSettings() : .error(error: error)))
+        case let .videoStreamError(error):
+            engagementAction?(.showAlert(error.isMediaPermissionDenied ? .cameraSettings() : .error(error: error)))
         case .upgradeOffer(let offer, answer: let answer):
             offerMediaUpgrade(offer, answer: answer)
         case .updateOffer(let offer):
@@ -356,6 +376,17 @@ extension CallViewModel {
             hideLocalVideo()
         }
     }
+
+    /// Video streams that arrive while the Call screen is minimized are attached to an off-screen
+    /// view, or dropped when the view is not loaded yet, and do not render once the screen is shown.
+    /// Re-attaching resets the local video preview to its default corner, so it is done only when
+    /// the streams changed while the screen was not visible.
+    private func reattachVideoStreams() {
+        let video = call.video.stream.value
+        guard video.hasRemoteStream || video.hasLocalStream else { return }
+        updateRemoteVideoVisible()
+        updateLocalVideoVisible()
+    }
 }
 
 extension CallViewModel {
@@ -388,6 +419,9 @@ extension CallViewModel {
     }
 
     private func onVideoChanged(_ stream: MediaStream<CoreSdkClient.VideoStreamable>) {
+        if !isViewActive.value {
+            hasVideoChangedWhileViewInactive = true
+        }
         updateButtons()
         updateRemoteVideoVisible()
         updateLocalVideoVisible()
@@ -532,8 +566,11 @@ extension CallViewModel {
         case inactive
     }
 
-    enum Event {
+    enum AsyncEvent {
         case viewDidLoad
+    }
+
+    enum Event {
         case callButtonTapped(CallButton)
     }
 
@@ -579,3 +616,11 @@ extension CallViewModel {
     }
 }
 #endif
+
+// Only a denied permission sends the visitor to Settings. Any other stream error, such as the
+// backend refusing the media connection, gets the generic error alert.
+private extension CoreSdkClient.SalemoveError {
+    var isMediaPermissionDenied: Bool {
+        error as? CoreSdkClient.MediaError == .permissionDenied
+    }
+}

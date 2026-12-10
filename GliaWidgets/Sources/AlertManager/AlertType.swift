@@ -4,21 +4,15 @@ enum AlertType {
     case message(
         conf: MessageAlertConfiguration,
         accessibilityIdentifier: String?,
-        dismissed: (() -> Void)?,
-        onClose: () -> Void
-    )
-    case criticalError(
-        conf: MessageAlertConfiguration,
-        accessibilityIdentifier: String?,
-        dismissed: (() -> Void)?,
+        dismissed: (@MainActor () async -> Void)?,
         onClose: () -> Void
     )
     case confirmation(
         conf: ConfirmationAlertConfiguration,
         accessibilityIdentifier: String,
-        confirmed: () -> Void,
-        dismissed: (() -> Void)?,
-        onClose: () -> Void
+        confirmed: @MainActor () async -> Void,
+        onClose: () -> Void,
+        dismissed: (() -> Void)?
     )
     case leaveConversation(
         conf: ConfirmationAlertConfiguration,
@@ -30,7 +24,7 @@ enum AlertType {
     case singleAction(
         conf: SingleActionAlertConfiguration,
         accessibilityIdentifier: String,
-        actionTapped: () -> Void,
+        actionTapped: @MainActor () async -> Void,
         onClose: () -> Void
     )
     case singleMediaUpgrade(
@@ -43,8 +37,8 @@ enum AlertType {
         ConfirmationAlertConfiguration,
         link1: (WebViewController.Link) -> Void,
         link2: (WebViewController.Link) -> Void,
-        accepted: () -> Void,
-        declined: () -> Void,
+        accepted: @MainActor () async -> Void,
+        declined: @MainActor () async -> Void,
         onClose: () -> Void
     )
     case systemAlert(
@@ -69,7 +63,7 @@ enum AlertType {
     /// Based on comparing values we can decide whether an alert can be replaced with another alert.
     var presentationPriority: PresentationPriority {
         switch self {
-        case .singleAction, .singleMediaUpgrade, .criticalError:
+        case .singleAction, .singleMediaUpgrade:
             return .highest
         case .confirmation, .liveObservationConfirmation, .requestPushNotificationsPermissions:
             return .high
@@ -81,8 +75,7 @@ enum AlertType {
     var onCloseAction: () -> Void {
         switch self {
         case .message(_, _, _, let onClose),
-                .criticalError(_, _, _, let onClose),
-                .confirmation(_, _, _, _, let onClose),
+                .confirmation(_, _, _, let onClose, _),
                 .leaveConversation(_, _, _, _, let onClose),
                 .singleAction(_, _, _, let onClose),
                 .singleMediaUpgrade(_, _, _, let onClose),
