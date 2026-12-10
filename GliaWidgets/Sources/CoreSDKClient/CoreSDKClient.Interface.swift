@@ -1,7 +1,6 @@
 @_spi(GliaWidgets) internal import GliaCoreSDK
 import Combine
 import UIKit
-import GliaCoreDependency
 
 struct CoreSdkClient {
     var pushNotifications: PushNotifications
