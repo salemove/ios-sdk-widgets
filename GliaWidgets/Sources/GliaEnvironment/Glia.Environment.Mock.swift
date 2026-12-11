@@ -39,6 +39,9 @@ extension Glia.Environment {
 }
 
 extension Glia.Environment.AudioSession {
-    static let mock = Self(overrideOutputAudioPort: { _ in })
+    static let mock = Self(
+        setSpeakerEnabled: { $0 ? .speaker : .receiver },
+        currentOutputRoute: { .receiver }
+    )
 }
 #endif
