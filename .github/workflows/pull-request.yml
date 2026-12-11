@@ -98,6 +98,37 @@ jobs:
             -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
             -scmProvider system
 
+      # A hosted runner sometimes starts with no simulators listed, and
+      # xcodebuild then fails on the destination before any test runs.
+      - name: Prepare simulator
+        timeout-minutes: 5
+        run: |
+          name=$(sed -n 's/.*name=\([^,]*\).*/\1/p' <<< "$SIMULATOR_DESTINATION")
+          os=$(sed -n 's/.*OS=\([^,]*\).*/\1/p' <<< "$SIMULATOR_DESTINATION")
+
+          runtime=""
+          for _ in $(seq 1 12); do
+            runtime=$(xcrun simctl list runtimes -j \
+              | jq -r --arg os "$os" '.runtimes[] | select(.isAvailable and .platform == "iOS" and .version == $os) | .identifier' \
+              | head -n 1)
+            [ -n "$runtime" ] && break
+            sleep 5
+          done
+          if [ -z "$runtime" ]; then
+            echo "::error::The iOS $os simulator runtime is not available on this runner"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+
+          udid=$(xcrun simctl list devices -j \
+            | jq -r --arg runtime "$runtime" --arg name "$name" '.devices[$runtime][]? | select(.isAvailable and .name == $name) | .udid' \
+            | head -n 1)
+          if [ -z "$udid" ]; then
+            udid=$(xcrun simctl create "$name" "$name" "$runtime")
+            echo "Created simulator $name ($udid)"
+          fi
+          xcrun simctl bootstatus "$udid" -b
+
       - name: Unit tests
         run: |
           set -o pipefail
