@@ -1,3 +1,4 @@
+@_spi(GliaWidgets) internal import GliaCoreSDK
 import Foundation
 
 extension Glia {
@@ -16,6 +17,108 @@ extension Glia {
             _ completion: @escaping RefreshCompletion
         ) -> Void
         var environment: Environment
+        var storeTokenExpiredHandler: (_ handler: TokenExpiredHandler?) -> Void
+    }
+}
+
+public extension Glia.Authentication {
+    /// Called when the JWT the visitor is authenticated with expired. See `setTokenExpiredHandler(_:)`.
+    typealias TokenExpiredHandler = () -> Void
+
+    /// Sets the handler called when the backend refuses the JWT the visitor is authenticated with,
+    /// which happens once it expired. The visitor stays authenticated and keeps its engagement, but
+    /// its requests fail until `refresh(with:accessToken:)` succeeds with a new JWT. No alert is shown.
+    ///
+    /// Called once per expired JWT, on the main thread. A handler set after the JWT already expired
+    /// is called immediately. The handler is shared SDK state: it outlives the `Authentication`
+    /// instance it was set through.
+    ///
+    /// - Parameter handler: The handler, or `nil` to remove the current one.
+    func setTokenExpiredHandler(_ handler: TokenExpiredHandler?) {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "setTokenExpiredHandler",
+            methodParams: ["handler"]
+        )
+        storeTokenExpiredHandler(handler)
+    }
+
+    /// Authenticates the visitor with an ID token.
+    ///
+    /// Use this method when your app receives visitor authentication tokens from
+    /// an external identity provider and wants to authenticate with Swift
+    /// concurrency.
+    ///
+    /// - Parameters:
+    ///   - idToken: JWT token for visitor authentication.
+    ///   - accessToken: Access token for visitor authentication.
+    /// - Throws: `Glia.Authentication.Error` when authentication fails.
+    @MainActor
+    func authenticate(
+        with idToken: IdToken,
+        accessToken: AccessToken?
+    ) async throws {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "authenticate",
+            methodParams: ["idToken", "accessToken"]
+        )
+        try await withCheckedThrowingContinuation { continuation in
+            authenticateWithIdToken(idToken, accessToken) { result in
+                continuation.resume(with: result)
+            }
+        }
+    }
+
+    /// Deauthenticates the current visitor.
+    ///
+    /// - Parameter shouldStopPushNotifications: Indicates whether Push
+    ///   Notifications should be stopped after deauthentication.
+    /// - Throws: `Glia.Authentication.Error` when deauthentication fails.
+    @MainActor
+    func deauthenticate(
+        shouldStopPushNotifications: Bool = false
+    ) async throws {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "deauthenticate",
+            methodParams: ["shouldStopPushNotifications"]
+        )
+        try await withCheckedThrowingContinuation { continuation in
+            deauthenticateWithCallback(shouldStopPushNotifications) { result in
+                continuation.resume(with: result)
+            }
+        }
+    }
+
+    /// Refreshes the current visitor authentication tokens.
+    ///
+    /// Call this method after obtaining refreshed tokens from your identity
+    /// provider.
+    ///
+    /// - Parameters:
+    ///   - idToken: Refreshed JWT token for visitor authentication.
+    ///   - accessToken: Refreshed access token for visitor authentication.
+    /// - Throws: `Glia.Authentication.Error` when token refresh fails.
+    @MainActor
+    func refresh(
+        with idToken: IdToken,
+        accessToken: AccessToken?
+    ) async throws {
+        environment.openTelemetry.logger.logMethodUse(
+            sdkType: .widgetsSdk,
+            className: Self.self,
+            methodName: "refresh",
+            methodParams: ["idToken", "accessToken"]
+        )
+        try await withCheckedThrowingContinuation { continuation in
+            refresh(idToken, accessToken) { result in
+                continuation.resume(with: result)
+            }
+        }
     }
 }
 
@@ -116,14 +219,10 @@ extension Glia {
                 auth.deauthenticate(shouldStopPushNotifications: shouldStopPushNotifications) { result in
                     switch result {
                     case .success:
-                        // Erase interactor state.
-                        self?.interactor?.cleanup()
-                        // Cleanup navigation and views.
-                        self?.closeRootCoordinator()
+                        self?.closeEngagementUI()
                     case .failure:
-                        break
+                        self?.engagementRestorationState = .none
                     }
-                    self?.engagementRestorationState = .none
                     callback(result.mapError(Glia.Authentication.Error.init))
                 }
             },
@@ -138,7 +237,8 @@ extension Glia {
                     completion(result.mapError(Glia.Authentication.Error.init))
                 }
             },
-            environment: .create(with: loggerPhase.logger)
+            environment: .create(with: loggerPhase.logger),
+            storeTokenExpiredHandler: auth.setTokenExpiredHandler
         )
     }
 
@@ -163,13 +263,15 @@ extension Glia {
                    let configuration = self?.configuration, prevEngagementIsNotPresent,
                    let interactor {
                     self?.closeRootCoordinator()
-                    self?.restoreOngoingEngagement(
-                        configuration: configuration,
-                        currentEngagement: ongoingEngagement,
-                        interactor: interactor,
-                        features: self?.features ?? .all,
-                        maximize: false
-                    )
+                    Task { @MainActor in
+                        await self?.restoreOngoingEngagement(
+                            configuration: configuration,
+                            currentEngagement: ongoingEngagement,
+                            interactor: interactor,
+                            features: self?.features ?? .all,
+                            maximize: false
+                        )
+                    }
                 } else {
                     // Handle authentication with possibility to restart engagement.
                     self?.restartEngagementIfNeeded(
@@ -179,13 +281,13 @@ extension Glia {
                         features: self?.features
                     )
                 }
-                // We need to subscribe on Interactor events
-                // once authentication if finished.
-                self?.startObservingInteractorEvents()
             case .failure:
                 break
             }
 
+            // We need to subscribe on Interactor events again
+            // once authentication is finished, whether it succeeded or not.
+            self?.startObservingInteractorEvents()
             callback(result)
         }
     }
@@ -249,12 +351,6 @@ extension Glia {
             engagementRestorationState = .restored
         }
     }
-
-    private func closeRootCoordinator() {
-        rootCoordinator?.popCoordinator()
-        rootCoordinator?.end(surveyPresentation: .doNotPresentSurvey)
-        rootCoordinator = nil
-    }
 }
 
 extension Glia.Authentication {
@@ -276,17 +372,14 @@ extension Glia.Authentication {
         accessToken: AccessToken?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        environment.openTelemetry.logger.logMethodUse(
-            sdkType: .widgetsSdk,
-            className: Self.self,
-            methodName: "authenticate",
-            methodParams: ["idToken", "accessToken", "completion"]
-        )
-        self.authenticateWithIdToken(
-            idToken,
-            accessToken,
-            completion
-        )
+        Task { @MainActor in
+            do {
+                try await authenticate(with: idToken, accessToken: accessToken)
+                completion(.success(()))
+            } catch {
+                completion(.failure(Self.authenticationError(from: error)))
+            }
+        }
     }
 
     /// Deauthenticate Visitor.
@@ -299,13 +392,14 @@ extension Glia.Authentication {
         shouldStopPushNotifications: Bool = false,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        environment.openTelemetry.logger.logMethodUse(
-            sdkType: .widgetsSdk,
-            className: Self.self,
-            methodName: "deauthenticate",
-            methodParams: ["shouldStopPushNotifications", "completion"]
-        )
-        self.deauthenticateWithCallback(shouldStopPushNotifications, completion)
+        Task { @MainActor in
+            do {
+                try await deauthenticate(shouldStopPushNotifications: shouldStopPushNotifications)
+                completion(.success(()))
+            } catch {
+                completion(.failure(Self.authenticationError(from: error)))
+            }
+        }
     }
 
     /// Initialize placeholder instance.
@@ -331,13 +425,21 @@ extension Glia.Authentication {
         accessToken: AccessToken?,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        environment.openTelemetry.logger.logMethodUse(
-            sdkType: .widgetsSdk,
-            className: Self.self,
-            methodName: "refresh",
-            methodParams: ["idToken", "accessToken", "completion"]
-        )
-        self.refresh(idToken, accessToken, completion)
+        Task { @MainActor in
+            do {
+                try await refresh(with: idToken, accessToken: accessToken)
+                completion(.success(()))
+            } catch {
+                completion(.failure(Self.authenticationError(from: error)))
+            }
+        }
+    }
+
+    private static func authenticationError(from error: Swift.Error) -> Glia.Authentication.Error {
+        if let error = error as? Glia.Authentication.Error {
+            return error
+        }
+        return .init(reason: error.localizedDescription)
     }
 }
 

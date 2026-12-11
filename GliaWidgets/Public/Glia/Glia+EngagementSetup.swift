@@ -1,5 +1,5 @@
+@_spi(GliaWidgets) internal import GliaCoreSDK
 import Foundation
-import GliaCoreSDK
 
 extension Glia {
     /// Set up and returns parameters needed to start or restore engagement
@@ -46,7 +46,7 @@ extension Glia {
         interactor: Interactor,
         features: Features,
         viewFactory: ViewFactory,
-        ongoingEngagementMediaStreams: Engagement.Media?
+        ongoingEngagementMediaStreams: CoreSdkClient.Engagement.Media?
     ) throws {
         /// If during enqueued state the visitor initiates another engagement, we avoid cancelling the queue
         /// ticket and adding a new one, by monitoring the new engagement kind. If the engagement kind matches
@@ -72,7 +72,15 @@ extension Glia {
             // Root coordinator is not nil if secure conversation chat transcript is open
             if let rootCoordinator {
                 rootCoordinator.maximize()
-            } else {
+                return
+            }
+            afterPendingStatusResolved { [weak self] in
+                guard let self else { return }
+                // Another launch may have opened the UI while this one waited.
+                if let rootCoordinator {
+                    rootCoordinator.maximize()
+                    return
+                }
                 startRootCoordinator(
                     with: interactor,
                     viewFactory: viewFactory,
@@ -158,6 +166,25 @@ extension Glia {
         return theme
     }
 
+    /// Runs `action` once Core has reported whether a secure conversation is pending.
+    /// Right after `configure` the status is still the initial `false`, which would skip the
+    /// Leave Current Conversation dialog. After 2 seconds `action` runs as if nothing is pending.
+    func afterPendingStatusResolved(_ action: @escaping () -> Void) {
+        guard let pendingInteraction, !pendingInteraction.isPendingStatusResolved else {
+            action()
+            return
+        }
+        // The status and the timeout both complete the stream, so `action` runs exactly once.
+        pendingInteraction.$isPendingStatusResolved
+            .first { $0 }
+            .timeout(.seconds(2), scheduler: environment.combineScheduler.main)
+            .sink(
+                receiveCompletion: { _ in action() },
+                receiveValue: { _ in }
+            )
+            .store(in: &cancelBag)
+    }
+
     func startRootCoordinator(
         with interactor: Interactor,
         viewFactory: ViewFactory,
@@ -209,7 +236,7 @@ extension Glia {
                         throw GliaError.internalError
                     }
                     return try self.getEntryWidget(
-                        queueIds: interactor.queueIds ?? [],
+                        queueId: interactor.queueIds?.first,
                         configuration: configuration
                     )
                 },
@@ -235,7 +262,9 @@ extension Glia {
             rootCoordinator = nil
             // If engagement was started/restored while visitor was
             // on SecureConversation Confirmation screen, we need to restore the bubble.
-            restoreOngoingEngagementIfPresent()
+            Task { @MainActor in
+                await restoreOngoingEngagementIfPresent()
+            }
         case .minimized:
             onEvent?(.minimized)
         case .maximized:
@@ -245,7 +274,7 @@ extension Glia {
 
     private func handleOngoingCallVisualizer(
         from engagementKind: EngagementKind,
-        ongoingEngagement: Engagement,
+        ongoingEngagement: CoreSdkClient.Engagement,
         snackBarStyle: Theme.SnackBarStyle
     ) {
         if engagementKind == .videoCall && ongoingEngagement.mediaStreams.video != nil {
@@ -260,7 +289,7 @@ extension Glia {
 
     private func handleOngoingEngagement(
         shoulShowSnackBar: Bool,
-        ongoingEngagement: Engagement,
+        ongoingEngagement: CoreSdkClient.Engagement,
         snackBarStyle: Theme.SnackBarStyle,
         configuration: Configuration,
         interactor: Interactor,
@@ -275,13 +304,15 @@ extension Glia {
             if let rootCoordinator {
                 rootCoordinator.maximize()
             } else {
-                self.restoreOngoingEngagement(
-                    configuration: configuration,
-                    currentEngagement: ongoingEngagement,
-                    interactor: interactor,
-                    features: features,
-                    maximize: true
-                )
+                Task { @MainActor in
+                    await self.restoreOngoingEngagement(
+                        configuration: configuration,
+                        currentEngagement: ongoingEngagement,
+                        interactor: interactor,
+                        features: features,
+                        maximize: true
+                    )
+                }
             }
         }
     }
@@ -319,13 +350,13 @@ extension Glia {
     struct EngagementParameters {
         let viewFactory: ViewFactory
         let interactor: Interactor
-        let ongoingEngagementMediaStreams: Engagement.Media?
+        let ongoingEngagementMediaStreams: CoreSdkClient.Engagement.Media?
         let features: Features
         let configuration: Configuration
     }
 }
 
-extension GliaCoreSDK.Engagement.Media {
+extension CoreSdkClient.Engagement.Media {
     var containsMediaDirection: Bool {
         audio != nil || video != nil
     }

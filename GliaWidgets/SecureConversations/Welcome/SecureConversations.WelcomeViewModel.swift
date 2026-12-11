@@ -23,6 +23,10 @@ extension SecureConversations {
         /// By default attachments are not available, until site configurations are fetched.
         private(set) var isAttachmentsAvailable: Bool = false { didSet { reportChange() } }
         private(set) var allowedFileContentTypes: [String] = []
+        /// On the Interaction API a file needs an existing secure conversation, so Core reports this
+        /// `false` until the visitor's first message starts one.
+        private(set) var isSecureFileUploadAvailable = false { didSet { reportChange() } }
+        private var fileUploadAvailabilityTask: Task<Void, Never>?
         private var isViewActive = ObservableValue<Bool>(with: false)
         var availabilityStatus: Availability.Status = .available(.queues(queueIds: [])) { didSet { reportChange() } }
         var messageInputState: MessageInputState = .normal { didSet { reportChange() } }
@@ -30,9 +34,9 @@ extension SecureConversations {
 
         let fileUploadListModel: FileUploadListViewModel
 
-        lazy var sendMessageCommand = Cmd { [weak self] in
+        lazy var sendMessageCommand = AsyncCmd { [weak self] in
             self?.logButtonClicked(.send)
-            self?.sendMessage()
+            await self?.sendMessage()
         }
 
         init(
@@ -57,9 +61,6 @@ extension SecureConversations {
                     self?.reportChange()
                 }
             }
-
-            checkSecureConversationsAvailability()
-            loadAttachmentAvailability()
             isViewActive.addObserver(self) { [weak self] isViewActive, _ in
                 if isViewActive {
                     self?.environment.openTelemetry.logger.i(.scWelcomeScreenShown)
@@ -69,23 +70,44 @@ extension SecureConversations {
             }
         }
 
-        private func checkSecureConversationsAvailability() {
-            availability.checkSecureConversationsAvailability(for: environment.queueIds) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case let .success(.available(.queues(queueIds))):
-                    self.environment.queueIds = queueIds
-                    self.availabilityStatus = .available(.queues(queueIds: queueIds))
-                case .success(.available(.transferred)):
-                    self.environment.queueIds = []
-                    self.availabilityStatus = .available(.transferred)
-                case .success(.unavailable(.emptyQueue)), .failure:
-                    self.availabilityStatus = .unavailable(.emptyQueue)
-                    self.delegate?(.showAlert(.unavailableMessageCenter()))
-                case .success(.unavailable(.unauthenticated)):
-                    self.availabilityStatus = .unavailable(.unauthenticated)
-                    self.delegate?(.showAlert(.unavailableMessageCenterForBeingUnauthenticated()))
+        deinit {
+            fileUploadAvailabilityTask?.cancel()
+        }
+
+        @MainActor
+        func start() async {
+            observeFileUploadAvailability()
+            await checkSecureConversationsAvailability()
+            await loadAttachmentAvailability()
+        }
+
+        @MainActor
+        func checkSecureConversationsAvailability() async {
+            do {
+                let status = try await availability.checkSecureConversationsAvailability(for: environment.queueIds)
+                switch status {
+                case .available(let availability):
+                    switch availability {
+                    case .transferred:
+                        self.environment.queueIds = []
+                        self.availabilityStatus = .available(.transferred)
+                    case let .queues(queueIds):
+                        self.environment.queueIds = queueIds
+                        self.availabilityStatus = .available(.queues(queueIds: queueIds))
+                    }
+                case let .unavailable(reason):
+                    switch reason {
+                    case .emptyQueue:
+                        self.availabilityStatus = .unavailable(.emptyQueue)
+                        self.delegate?(.showAlert(.unavailableMessageCenter()))
+                    case .unauthenticated:
+                        self.availabilityStatus = .unavailable(.unauthenticated)
+                        self.delegate?(.showAlert(.unavailableMessageCenterForBeingUnauthenticated()))
+                    }
                 }
+            } catch {
+                self.availabilityStatus = .unavailable(.emptyQueue)
+                self.delegate?(.showAlert(.unavailableMessageCenter()))
             }
         }
 
@@ -110,38 +132,59 @@ extension SecureConversations {
 
 // MARK: - Send Message
 private extension SecureConversations.WelcomeViewModel {
-    func sendMessage() {
-        let queueIds = environment.queueIds
-
+    @MainActor
+    func sendMessage() async {
+        guard sendMessageRequestState != .loading else { return }
         sendMessageRequestState = .loading
+
+        let queueIds = environment.queueIds
 
         let payload = environment.createSendMessagePayload(
             messageText,
             fileUploadListModel.attachment
         )
-
-        _ = environment.secureConversations.sendMessagePayload(
-            payload,
-            queueIds
-        ) { [weak self] result in
-            self?.sendMessageRequestState = .waiting
-
-            switch result {
-            case .success:
-                self?.delegate?(.confirmationScreenRequested)
-            case let .failure(error):
-                self?.delegate?(.showAlert(.error(error: error)))
-            }
+        do {
+            _ = try await environment.secureConversations.sendMessagePayload(
+                payload,
+                queueIds
+            )
+            sendMessageRequestState = .waiting
+            delegate?(.confirmationScreenRequested)
+        } catch {
+            sendMessageRequestState = .waiting
+            delegate?(.showAlert(.error(error: error)))
         }
     }
-    func loadAttachmentAvailability() {
-        environment.fetchSiteConfigurations { [weak self] result in
-            switch result {
-            case let .success(site):
-                self?.isAttachmentsAvailable = site.allowedFileSenders.visitor && !site.allowedFileContentTypes.isEmpty
-                self?.allowedFileContentTypes = site.allowedFileContentTypes
-            case let .failure(error):
-                self?.delegate?(.showAlert(.error(error: error)))
+
+    @MainActor
+    func loadAttachmentAvailability() async {
+        do {
+            let site = try await environment.fetchSiteConfigurations()
+            isAttachmentsAvailable = site.allowedFileSenders.visitor && !site.allowedFileContentTypes.isEmpty
+            allowedFileContentTypes = site.allowedFileContentTypes
+        } catch {
+            delegate?(.showAlert(.error(error: error)))
+        }
+    }
+
+    func observeFileUploadAvailability() {
+        fileUploadAvailabilityTask?.cancel()
+        let stream: AsyncThrowingStream<Bool, Error>
+        do {
+            stream = try environment.secureConversations.fileUploadAvailabilityStream()
+        } catch {
+            environment.log.prefixed(Self.self).warning("Could not observe secure file upload availability")
+            return
+        }
+        fileUploadAvailabilityTask = Task { [weak self] in
+            do {
+                for try await isAvailable in stream {
+                    await MainActor.run { [weak self] in
+                        self?.isSecureFileUploadAvailable = isAvailable
+                    }
+                }
+            } catch {
+                // Core reports no failures; a cancelled or failed stream keeps the last value.
             }
         }
     }
@@ -207,7 +250,9 @@ extension SecureConversations.WelcomeViewModel {
         var filePickerButton: WelcomeViewProps.FilePickerButton?
 
         let isFilePickerEnabled = !instance.fileUploadListModel.isLimitReached
-        if instance.availabilityStatus.isAvailable, instance.isAttachmentsAvailable {
+        // During an ongoing engagement files are uploaded to the engagement, which needs no secure conversation.
+        let canUploadNow = instance.isSecureFileUploadAvailable || instance.environment.getCurrentEngagement() != nil
+        if instance.availabilityStatus.isAvailable, instance.isAttachmentsAvailable, canUploadNow {
             filePickerButton = WelcomeViewProps.FilePickerButton(
                 isEnabled: isFilePickerEnabled,
                 tap: Command { originView in

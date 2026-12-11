@@ -1,17 +1,79 @@
+# Release: runs the PR checks on the chosen ref (normally master after the
+# release PR merges), tags it with the version, then opens the patch bump PR
+# against development.
 name: Deployment
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version in semantic versioning format (i.e. 1.0.2)'
+        description: Version in semantic versioning format (e.g. 1.0.2)
         required: true
-permissions: {}
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deployment
+  cancel-in-progress: false
 
 jobs:
-  build:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/pull-request.yml
+    secrets: inherit
+
+  tag:
+    name: Tag release
+    needs: checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Runs the deployment workflow in Bitrise
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tag must match the version the ref ships, and must not exist yet.
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          curl https://app.bitrise.io/app/${{ secrets.BITRISE_APP_ID }}/build/start.json --data '{"hook_info":{"type":"bitrise","build_trigger_token":"${{ secrets.BITRISE_BUILD_TRIGGER_TOKEN }}"},"build_params":{"branch":"${{ github.ref_name }}","workflow_id":"deployment","environments":[{"mapped_to":"NEW_VERSION","value":"${{ github.event.inputs.version }}","is_expand":true}]},"triggered_by":"curl"}'
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$VERSION' is not a semantic version"; exit 1; }
+          sdk_version=$(sed -n 's/.*sdkVersion = "\(.*\)".*/\1/p' GliaWidgets/StaticValues.swift)
+          if [ "$sdk_version" != "$VERSION" ]; then
+            echo "::error::StaticValues.swift on $GITHUB_REF_NAME has sdkVersion $sdk_version, not $VERSION"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+
+      - name: Generate PR bot token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+          private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Create tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$VERSION" \
+            -f sha="$GITHUB_SHA" \
+            --silent
+          echo "Tagged \`$GITHUB_SHA\` as \`$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+
+  bump-version:
+    name: Bump version
+    needs: tag
+    uses: ./.github/workflows/increment-project-version.yml
+    with:
+      type: patch
+    secrets: inherit

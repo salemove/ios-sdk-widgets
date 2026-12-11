@@ -9,14 +9,14 @@ public enum GliaError: Error {
     /// The SDK is not configured.
     case sdkIsNotConfigured
 
+    /// The SDK is already configured, or configuration is in progress.
+    case sdkIsAlreadyConfigured
+
     /// The Call Visualizer engagement exists.
     case callVisualizerEngagementExists
 
     /// Configuring during engagement is not allowed.
     case configuringDuringEngagementIsNotAllowed
-
-    /// Clearing visitor session during engagement is not allowed.
-    case clearingVisitorSessionDuringEngagementIsNotAllowed
 
     /// Starting engagement with no queue ids is not allowed.
     @available(*, deprecated, message: "Starting engagement with no queue ids is allowed")

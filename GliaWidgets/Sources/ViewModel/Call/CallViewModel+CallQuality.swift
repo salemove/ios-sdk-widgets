@@ -1,16 +1,15 @@
 import Foundation
-import GliaCoreSDK
+@_spi(GliaWidgets) internal import GliaCoreSDK
 
 extension CallViewModel {
     func subscribeOnCallQualityChanges() {
+        let stream = environment.callQualityMonitor.mediaQualityStream()
         let task = Task { [weak self] in
-            guard let self else { return }
-
             if Task.isCancelled { return }
 
-            let stream = self.environment.callQualityMonitor.mediaQualityStream()
             for await mediaQuality in stream {
                 if Task.isCancelled { return }
+                guard let self else { return }
                 await self.handleMediaQuality(mediaQuality)
             }
         }
