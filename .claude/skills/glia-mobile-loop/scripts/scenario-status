@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# Which scenarios are verified, which are drafts, and whether a draft has earned the label.
+#
+# Usage: scenario-status                                   table of every scenario
+#        scenario-status promote <name> --shown-failing "<evidence>" --owner-reviewed
+#
+# A scenario earns `status: verified` when all three hold (owner's rule, 2026-12-10):
+#   1. its last three live runs in scenarios/history.tsv are PASS, one after another;
+#   2. it was shown to FAIL when the behaviour it checks is broken (--shown-failing says where:
+#      a failure-log id, or the build it failed on);
+#   3. the owner has looked at its screenshots once (--owner-reviewed; only on the owner's word).
+# `promote` refuses unless all three are given, then sets the status line and notes the basis in
+# the scenario's header. scenario-run writes the history (live runs of files in scenarios/ only).
+# Exit: 0 done, 1 not eligible / unknown scenario, 2 usage.
+
+import datetime
+import os
+import sys
+
+SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCENARIOS = os.path.join(SKILL, "scenarios")
+NEEDED = 3
+
+
+def history():
+    runs = {}
+    path = os.path.join(SCENARIOS, "history.tsv")
+    if os.path.isfile(path):
+        with open(path) as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 3:
+                    runs.setdefault(parts[1], []).append(parts)
+    return runs
+
+
+def status_of(path):
+    with open(path) as f:
+        for line in f:
+            if line.startswith("status:"):
+                return line.split(":", 1)[1].split("#")[0].strip()
+    return "?"
+
+
+def streak(rows):
+    count = 0
+    for row in reversed(rows):
+        if row[2] != "PASS":
+            break
+        count += 1
+    return count
+
+
+def main(argv):
+    runs = history()
+    names = sorted(f[:-len(".scenario")] for f in os.listdir(SCENARIOS) if f.endswith(".scenario"))
+    if not argv:
+        print("| Scenario | Status | Live runs | Passes in a row | Last result |")
+        print("|---|---|---|---|---|")
+        for name in names:
+            rows = runs.get(name, [])
+            last = "%s %s" % (rows[-1][2], rows[-1][0][:16].replace("T", " ")) if rows else "-"
+            print("| %s | %s | %d | %d | %s |" % (name, status_of(os.path.join(SCENARIOS, name + ".scenario")),
+                                               len(rows), streak(rows), last))
+        return 0
+    if argv[0] != "promote" or len(argv) < 2:
+        print("usage: scenario-status [promote <name> --shown-failing \"<evidence>\" --owner-reviewed]", file=sys.stderr)
+        return 2
+    name, rest = argv[1], argv[2:]
+    path = os.path.join(SCENARIOS, name + ".scenario")
+    if not os.path.isfile(path):
+        print("scenario-status: no scenario named %s" % name, file=sys.stderr)
+        return 1
+    shown = rest[rest.index("--shown-failing") + 1] if "--shown-failing" in rest and rest.index("--shown-failing") + 1 < len(rest) else ""
+    missing = []
+    if streak(runs.get(name, [])) < NEEDED:
+        missing.append("%d live passes in a row (has %d)" % (NEEDED, streak(runs.get(name, []))))
+    if not shown:
+        missing.append("--shown-failing \"<where it was seen to fail>\"")
+    if "--owner-reviewed" not in rest:
+        missing.append("--owner-reviewed (the owner has looked at the screenshots)")
+    if missing:
+        print("scenario-status: %s is not eligible yet. Missing: %s" % (name, "; ".join(missing)), file=sys.stderr)
+        return 1
+    with open(path) as f:
+        lines = f.read().splitlines()
+    basis = "# Verified %s: %d live passes in a row; shown failing: %s; screenshots reviewed by the owner." % (
+        datetime.date.today().isoformat(), NEEDED, shown)
+    lines = [l for l in lines if not l.startswith("# Verified ")]
+    at = next(i for i, l in enumerate(lines) if l.startswith("status:"))
+    lines[at] = "status: verified"
+    title = next((i for i, l in enumerate(lines) if l.startswith("title:")), at)
+    lines.insert(title, basis)
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print("scenario-status: %s is now verified" % name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

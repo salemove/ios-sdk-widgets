@@ -1,0 +1,78 @@
+# glia-mobile-loop
+
+A Claude Code skill for the Glia iOS SDKs (ios-sdk-widgets, ios-sdk). It proves things end to end:
+the visitor in GliaTestApp on the iOS simulator, a real operator in GliaHub. Three modes:
+
+| Command | What it does |
+|---------|--------------|
+| `/glia-mobile-loop task MOB-1234` | implements the ticket and opens a verified DRAFT pull request |
+| `/glia-mobile-loop bug MOB-1234` | finds the suspected cause, reproduces the bug to confirm it exists, then fixes it the same way. Not reproduced → it stops and reports to you |
+| `/glia-mobile-loop regression <build>` | checks a build with the verified scenarios; changes no code. Not built yet |
+
+You approve the acceptance criteria once; the rest runs on its own and stops to ask only when it
+must. It never merges, never marks a PR ready, never changes Jira. GliaHub is used as a tool to
+drive the visitor side; nothing about GliaHub itself is tested.
+
+The original design and decisions: `PLAN.md` (written when this was called glia-mobile-loop). The shared
+rules and steps: `SKILL.md`. One file per mode: `flows/`.
+
+## Setup checklist (once per Mac)
+
+1. `mkdir -p ~/.glia-mobile-loop && cp env.example ~/.glia-mobile-loop/env && chmod 600 ~/.glia-mobile-loop/env`,
+   then fill in site id, queue id (dedicated harness site/queue on beta), `GLIA_HARNESS_CORE_PATH`
+   (your ios-sdk checkout; the harness only makes worktrees from it), and `GLIA_HARNESS_JWT_SCRIPT`
+   if you want authenticated scenarios. Check with `scripts/env-check --need core`.
+2. `scripts/chrome-start`, log into GliaHub (beta) in that window once, keep one hub tab open, set
+   yourself Available. `operator/operator check` must print `STATE=ready`.
+   Allow camera and microphone for GliaHub in that Chrome window (the site settings next to the
+   address bar): without them an accepted audio or video call never connects.
+3. `cd operator && npm ci`.
+4. GliaHub selectors were calibrated on beta on 2026-12-10. If live operator steps fail with exit 4,
+   the hub UI changed: recalibrate (`operator/README.md` → Selector calibration).
+5. Self-check: `scripts/scenario-run selftest-offline <a widgets worktree>`.
+6. Tools on PATH: `gh` (logged in), `acli` (logged in), Xcode with an iOS simulator runtime, Node.
+7. Free disk: about 3 GB per ticket (derived data). The loop stops under 8 GB free.
+
+## Using it
+
+- `/glia-mobile-loop task MOB-1234` or `bug MOB-1234` — start, or resume after an interruption (state in
+  `runs/MOB-1234/state.md`). Without the mode word it is taken from the ticket's issue type.
+- Add `core=released` to run against the Core pinned on the base branch instead of a local checkout.
+- `/glia-mobile-loop MOB-1234 abort` — stop the run and release the lock.
+- One ticket at a time (`~/.glia-mobile-loop/lock`).
+- After the PR is opened: drag the listed screenshots into the PR (the one manual step), then
+  remove the worktrees when you no longer need them: `scripts/worktree-remove MOB-1234`.
+
+Where things land: worktrees in `~/.glia-mobile-loop/worktrees/<T>/`, derived data in
+`~/.glia-mobile-loop/dd/<T>`, evidence and reports in `runs/<T>/` (git-ignored, kept after cleanup).
+
+What to look at afterwards:
+
+- `runs/<T>/cost.md` — tokens and API list-price cost of the run, per phase and per subagent. Written
+  by the scripts themselves.
+- `failures/README.md` — the failure log: every failed scenario try, with what failed, the likely
+  cause and screenshots. You set the decision on each entry (`scripts/failure-log decide`).
+- `scripts/scenario-status` — which scenarios are verified, which are drafts, and their live history.
+
+## Exporting
+
+Copy the whole folder into another repo's `.claude/skills/glia-mobile-loop/` (or `~/.claude/skills/`).
+Nothing outside the folder is needed except `~/.glia-mobile-loop/env` and the tools above. Do not copy
+`runs/` or `operator/node_modules/`. Keep the folder name `glia-mobile-loop`: the skill's tool permissions
+match `*/glia-mobile-loop/scripts/*`.
+
+## Layout
+
+| Path | What |
+|------|------|
+| `SKILL.md` | shared rules and the numbered steps |
+| `flows/` | one file per mode: `task.md`, `bug.md`, `regression.md` |
+| `fake-camera/` | the simulator fake camera, injected into the app at launch |
+| `failures/` | the failure log (git-ignored) |
+| `references/` | detail read on demand: gates, scenarios/reproduction, commit/PR |
+| `templates/` | criteria, state, attempt report, final report, not-reproduced report, PR body, verifier prompt |
+| `scripts/` | gates and setup (`scripts/README.md`) |
+| `operator/` | GliaHub operator CLI (Playwright over CDP) |
+| `uitests/` | XCUITest visitor segments |
+| `scenarios/` | platform-neutral scenario files |
+| `APP-HOOKS.md` | GliaTestApp deeplinks, state markers and identifiers the harness relies on |

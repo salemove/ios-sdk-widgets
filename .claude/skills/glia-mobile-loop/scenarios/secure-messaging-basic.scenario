@@ -1,0 +1,18 @@
+# secure-messaging-basic: DRAFT, UNVERIFIED (phase 7). Never run against the harness site.
+# An authenticated visitor opens Secure Messaging and sends a message.
+# Needs GLIA_HARNESS_JWT_SCRIPT (env-check --need jwt). The operator side of secure messaging
+# (hub inbox) has no operator command yet, so the operator does not take part; the visitor
+# side only checks that sending raised no error.
+title: Authenticated visitor sends a secure message
+status: unverified
+
+visitor: authenticate
+expect: auth authenticated within 30s
+expect: no error
+visitor: start secure_messaging
+expect: state secure_messaging
+expect: screen secure_messaging
+visitor: send secure message "Secure hello {run}"
+expect: no error
+visitor: deauthenticate
+expect: auth unauthenticated within 30s

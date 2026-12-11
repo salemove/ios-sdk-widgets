@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+# The harness failure log: one folder per failure plus an index, for the owner to review.
+#
+# Usage: failure-log add --json <file>                 record a failure (scenario-run does this itself)
+#        failure-log classify <id> <sdk|harness|environment|unknown> --reason "<one sentence>"
+#        failure-log decide <id> <open|fix-sdk|fix-harness|accept-flaky|ignore> [--note "<text>"]
+#        failure-log index                              rebuild failures/README.md
+#
+# Layout: failures/<id>/failure.md (what an engineer reads), failure.json (the same data), and
+# copies of the failing step's screenshot and the one before it. failures/README.md lists every
+# entry, newest first. Only the owner decides (`decide`); the loop may refine the cause (`classify`).
+# `add` reads a JSON object: scenario, status, step_number, step_text, side, expected, actual,
+# result (fail|infra), retry (none|passed|failed), ticket, mode, build{...}, evidence_dir,
+# screenshot, previous_screenshot, video, logs.
+# Exit: 0 done, 1 unknown id, 2 usage.
+
+import datetime
+import json
+import os
+import re
+import shutil
+import sys
+
+SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.join(SKILL, "failures")
+CAUSES = ("sdk", "harness", "environment", "unknown")
+DECISIONS = ("open", "fix-sdk", "fix-harness", "accept-flaky", "ignore")
+CAUSE_NAMES = {"sdk": "SDK", "harness": "Harness", "environment": "Environment", "unknown": "Unknown"}
+
+
+def die(code, text):
+    print("failure-log: %s" % text, file=sys.stderr)
+    sys.exit(code)
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40]
+
+
+def load_all():
+    entries = []
+    if os.path.isdir(ROOT):
+        for name in sorted(os.listdir(ROOT)):
+            path = os.path.join(ROOT, name, "failure.json")
+            if os.path.isfile(path):
+                with open(path) as f:
+                    entries.append(json.load(f))
+    return entries
+
+
+def guess_cause(e):
+    """First guess from what is known mechanically; the loop or the owner can change it."""
+    if e.get("result") == "infra":
+        return "environment", "The step could not run (xcodebuild, simulator or browser connection), so it says nothing about the SDK."
+    if "selector" in (e.get("actual") or "").lower():
+        return "harness", "A GliaHub element was not found where the harness expects it: the hub UI and the harness selectors differ."
+    if e.get("side") == "operator":
+        return "environment", "An operator step failed. The operator side is only a tool here, so look at GliaHub and the operator session first."
+    if e.get("status") == "unverified":
+        return "unknown", "The scenario is still a draft, so its own step may be wrong. Check the scenario before blaming the SDK."
+    if e.get("retry") == "passed":
+        return "unknown", "A verified scenario failed at an app-side check and passed on the retry: flaky until someone finds out why."
+    return "sdk", "A verified scenario failed at an app-side check and did not pass on a retry."
+
+
+def render(e):
+    build = e.get("build") or {}
+    lines = [
+        "# %s, step %s: %s" % (e["scenario"], e["step_number"], e["step_text"]),
+        "",
+        "| | |",
+        "|---|---|",
+        "| **What failed** | Scenario `%s`%s, step %s (%s side): `%s` |" % (
+            e["scenario"], " (draft)" if e.get("status") == "unverified" else "", e["step_number"],
+            e.get("side", "?"), e["step_text"]),
+        "| **Expected** | %s |" % (e.get("expected") or "the step to pass"),
+        "| **Actual** | %s |" % (e.get("actual") or "-"),
+        "| **Likely cause** | **%s.** %s |" % (CAUSE_NAMES[e["cause"]], e["cause_reason"]),
+        "| **Retry** | %s |" % {"none": "not retried", "passed": "passed on the retry (flaky)",
+                               "failed": "failed again on the retry"}.get(e.get("retry"), "-"),
+        "| **Seen before** | %s |" % ("first time" if not e.get("earlier") else "%d earlier time(s): %s" % (
+            len(e["earlier"]), ", ".join("[%s](../%s/failure.md)" % (i, i) for i in e["earlier"][-5:]))),
+        "| **Build** | branch `%s`, commit `%s`%s, Core %s, iOS %s |" % (
+            build.get("branch", "?"), build.get("commit", "?"), " (uncommitted changes)" if build.get("dirty") else "",
+            build.get("core", "?"), build.get("ios", "?")),
+        "| **Run** | %s, mode %s, %s |" % (e.get("ticket", "?"), e.get("mode") or "not recorded", e["time"]),
+        "| **Decision** | **%s**%s |" % (e["decision"], " (%s) %s" % (e.get("decided", ""), e.get("decision_note", ""))
+                                       if e["decision"] != "open" else ", waiting for the owner"),
+        "",
+    ]
+    for title, key in (("The failing step", "screenshot_copy"), ("The step before it", "previous_screenshot_copy")):
+        if e.get(key):
+            lines += ["## %s" % title, "", "![%s](%s)" % (title, e[key]), ""]
+    lines += ["## More evidence", ""]
+    for label, key in (("Run folder", "evidence_dir"), ("Video", "video"), ("Logs", "logs")):
+        if e.get(key):
+            lines.append("- %s: `%s`" % (label, e[key]))
+    lines += ["", "The run folder is removed with the run; the two screenshots above are kept here.", ""]
+    return "\n".join(lines)
+
+
+def save(e):
+    folder = os.path.join(ROOT, e["id"])
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "failure.json"), "w") as f:
+        json.dump(e, f, indent=2)
+    with open(os.path.join(folder, "failure.md"), "w") as f:
+        f.write(render(e))
+
+
+def write_index():
+    entries = sorted(load_all(), key=lambda e: e["time"], reverse=True)
+    still_open = [e for e in entries if e["decision"] == "open"]
+    lines = ["# Failure log", "",
+             "Every scenario failure the harness has seen, newest first. %d entr%s, %d waiting for a decision."
+             % (len(entries), "y" if len(entries) == 1 else "ies", len(still_open)),
+             "Decide with `scripts/failure-log decide <id> <fix-sdk|fix-harness|accept-flaky|ignore>`.", "",
+             "| When | What failed | Likely cause | Retry | Seen before | Decision |",
+             "|---|---|---|---|---|---|"]
+    for e in entries:
+        lines.append("| %s | [`%s` step %s: %s](%s/failure.md) | %s | %s | %s | %s |" % (
+            e["time"][:16].replace("T", " "), e["scenario"], e["step_number"], e["step_text"].replace("|", "\\|"), e["id"],
+            CAUSE_NAMES[e["cause"]], {"none": "-", "passed": "passed", "failed": "failed again"}.get(e.get("retry"), "-"),
+            len(e.get("earlier") or []) or "-", "**open**" if e["decision"] == "open" else e["decision"]))
+    os.makedirs(ROOT, exist_ok=True)
+    with open(os.path.join(ROOT, "README.md"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def find(entry_id):
+    path = os.path.join(ROOT, entry_id, "failure.json")
+    if not os.path.isfile(path):
+        die(1, "no failure with id %s" % entry_id)
+    with open(path) as f:
+        return json.load(f)
+
+
+def option(args, name):
+    if name in args:
+        i = args.index(name)
+        if i + 1 >= len(args):
+            die(2, "%s needs a value" % name)
+        value = args[i + 1]
+        del args[i:i + 2]
+        return value
+    return None
+
+
+def main(argv):
+    args = list(argv)
+    command = args.pop(0) if args else ""
+    if command == "add":
+        source = option(args, "--json")
+        if not source:
+            die(2, "usage: failure-log add --json <file>")
+        with open(source) as f:
+            e = json.load(f)
+        now = datetime.datetime.now()
+        e["time"] = now.strftime("%Y-%m-%dT%H:%M:%S")
+        e["id"] = "%s-%s-step%s" % (now.strftime("%Y%m%d-%H%M%S"), slug(e["scenario"]), e["step_number"])
+        e["earlier"] = [x["id"] for x in load_all()
+                        if x["scenario"] == e["scenario"] and x["step_text"] == e["step_text"]]
+        e["cause"], e["cause_reason"] = guess_cause(e)
+        e["decision"] = "open"
+        folder = os.path.join(ROOT, e["id"])
+        os.makedirs(folder, exist_ok=True)
+        for key, name in (("screenshot", "failing-step.png"), ("previous_screenshot", "step-before.png")):
+            if e.get(key) and os.path.isfile(e[key]):
+                shutil.copyfile(e[key], os.path.join(folder, name))
+                e[key + "_copy"] = name
+        save(e)
+        write_index()
+        print("failure-log: recorded %s" % os.path.join(folder, "failure.md"))
+        return 0
+    if command == "classify" and len(args) >= 2 and args[1] in CAUSES:
+        reason = option(args, "--reason")
+        if not reason:
+            die(2, "classify needs --reason \"<one sentence>\"")
+        e = find(args[0])
+        e["cause"], e["cause_reason"] = args[1], reason
+        save(e)
+        write_index()
+        return 0
+    if command == "decide" and len(args) >= 2 and args[1] in DECISIONS:
+        note = option(args, "--note")
+        e = find(args[0])
+        e["decision"], e["decision_note"] = args[1], note or ""
+        e["decided"] = datetime.date.today().isoformat()
+        save(e)
+        write_index()
+        return 0
+    if command == "index":
+        write_index()
+        return 0
+    die(2, "usage: failure-log add --json <file> | classify <id> <%s> --reason <text> | decide <id> <%s> [--note <text>] | index"
+        % ("|".join(CAUSES), "|".join(DECISIONS)))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

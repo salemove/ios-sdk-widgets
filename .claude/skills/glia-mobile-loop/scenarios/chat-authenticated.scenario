@@ -1,0 +1,29 @@
+# chat-authenticated: DRAFT, UNVERIFIED (phase 7). Never run against a live operator.
+# The visitor authenticates with a JWT from the owner's script, then chats with the operator.
+# Needs GLIA_HARNESS_JWT_SCRIPT. The token goes from scripts/jwt to the app via
+# `simctl openurl gliatestapp://auth/authenticate?token=...`; it is never logged or stored in runs/.
+# Note: chat history of earlier authenticated engagements shifts message numbering; the
+# expectations below match by text, not by index.
+# An authenticated visitor's chat opens the transcript first; the visitor is queued only after
+# sending a message (owner, 2026-12-11). So the first message comes before the operator accept.
+# The "Before We Continue" confirmation also appears only after that first message.
+title: Authenticated visitor chats with an operator
+status: unverified
+
+visitor: authenticate
+expect: auth authenticated within 30s
+expect: no error
+visitor: start chat
+expect: screen chat
+visitor: send "Authenticated hello {run}"
+visitor: tap alert positive if shown within 8s
+expect: state queued
+operator: accept within 60s
+expect: state engaged_chat
+operator: expect-message "Authenticated hello {run}"
+operator: send "Authenticated reply {run}"
+expect: message from operator "Authenticated reply {run}"
+operator: end
+expect: state ended
+visitor: deauthenticate
+expect: auth unauthenticated within 30s

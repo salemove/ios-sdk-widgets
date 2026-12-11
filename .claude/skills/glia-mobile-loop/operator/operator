@@ -1,0 +1,8 @@
+#!/bin/sh
+# Thin wrapper: operator/operator <command> [args] ...  (see README.md)
+DIR=$(cd "$(dirname "$0")" && pwd)
+if [ ! -d "$DIR/node_modules/playwright-core" ]; then
+  echo "RESULT=env_problem CMD=${1:--} REASON=\"dependencies missing: run 'npm ci' in $DIR\""
+  exit 13
+fi
+exec node "$DIR/cli.mjs" "$@"

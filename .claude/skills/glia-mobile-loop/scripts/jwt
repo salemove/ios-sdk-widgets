@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Runs the owner's JWT script and stores the token in a private temp file. Never prints it.
+#
+# Usage: jwt
+#
+# Runs GLIA_HARNESS_JWT_SCRIPT, takes the last non-empty line of its stdout, checks that it
+# has the three dot-separated parts of a JWT, and writes it to a new file (mode 600) in a
+# private temp directory. Prints only that file's path. The caller reads the file, passes
+# the token on (for example to the app), and deletes the directory: rm -rf "$(dirname <path>)".
+# Never copy the token into runs/ or logs. The script's stderr is discarded.
+# Exit: 0 path printed, 1 script failed or output is not a JWT, 3 variable missing / not executable.
+
+source "$(dirname "$0")/lib.sh"
+
+[[ $# -eq 0 ]] || { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+load_env
+missing="$(missing_vars GLIA_HARNESS_JWT_SCRIPT)"
+[[ -z "$missing" ]] || die 3 "GLIA_HARNESS_JWT_SCRIPT is empty in the env file"
+script="${GLIA_HARNESS_JWT_SCRIPT/#\~/$HOME}"
+[[ -x "$script" ]] || die 3 "GLIA_HARNESS_JWT_SCRIPT is not an executable file"
+
+umask 077
+tmp_root="${TMPDIR:-/tmp}"; tmp_root="${tmp_root%/}"
+dir="$(mktemp -d "$tmp_root/glia-harness-jwt.XXXXXX")" || die 3 "mktemp failed"
+file="$dir/token"
+
+if ! "$script" 2>/dev/null | awk 'NF{last=$0} END{printf "%s", last}' > "$file"; then
+  rm -rf "$dir"
+  die 1 "GLIA_HARNESS_JWT_SCRIPT exited with an error"
+fi
+if ! grep -qE '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$' "$file"; then
+  rm -rf "$dir"
+  die 1 "GLIA_HARNESS_JWT_SCRIPT output is not a JWT (expected header.payload.signature on stdout)"
+fi
+chmod 600 "$file"
+printf '%s\n' "$file"
+exit 0

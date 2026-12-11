@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Checks that the harness env file defines what a step needs. Prints variable NAMES only.
+#
+# Usage: env-check [--need jwt] [--need core] [--need <VAR_NAME>]...
+#
+# Always required: GLIA_HARNESS_ENV GLIA_HARNESS_SITE_ID GLIA_HARNESS_QUEUE_ID GLIA_HARNESS_CDP_URL
+#   --need jwt   adds GLIA_HARNESS_JWT_SCRIPT (must be an executable file)
+#   --need core  adds GLIA_HARNESS_CORE_PATH (must be an ios-sdk checkout that builds as a package)
+# File: $GLIA_HARNESS_ENV_FILE or ~/.glia-mobile-loop/env. A non-empty variable already in
+# the process environment overrides the file.
+# Exit: 0 all set, 1 missing/invalid (names listed), 2 usage, 3 env file missing.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+needed=("${HARNESS_BASE_VARS[@]}")
+need_jwt=0 need_core=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --need)
+      case "${2:-}" in
+        jwt) need_jwt=1; needed+=(GLIA_HARNESS_JWT_SCRIPT) ;;
+        core) need_core=1; needed+=(GLIA_HARNESS_CORE_PATH) ;;
+        GLIA_HARNESS_*) needed+=("$2") ;;
+        *) usage ;;
+      esac
+      shift 2 ;;
+    -h|--help) usage ;;
+    *) usage ;;
+  esac
+done
+
+load_env
+
+perm="$(stat -f '%Lp' "$HARNESS_ENV_FILE" 2>/dev/null || echo '?')"
+[[ "$perm" == "600" || "$perm" == "400" ]] || warn "env file mode is $perm, expected 600"
+
+problems=()
+while IFS= read -r name; do
+  [[ -n "$name" ]] && problems+=("$name (empty or missing)")
+done < <(missing_vars "${needed[@]}")
+
+if [[ $need_jwt -eq 1 && -n "${GLIA_HARNESS_JWT_SCRIPT:-}" && ! -x "${GLIA_HARNESS_JWT_SCRIPT/#\~/$HOME}" ]]; then
+  problems+=("GLIA_HARNESS_JWT_SCRIPT (not an executable file)")
+fi
+if [[ $need_core -eq 1 && -n "${GLIA_HARNESS_CORE_PATH:-}" ]]; then
+  core="${GLIA_HARNESS_CORE_PATH/#\~/$HOME}"
+  if [[ ! -f "$core/GliaCoreSDK/Package.swift" || ! -f "$core/Dependencies/Package.swift" ]]; then
+    problems+=("GLIA_HARNESS_CORE_PATH (not an ios-sdk checkout with GliaCoreSDK/Package.swift and Dependencies/Package.swift)")
+  fi
+fi
+if [[ -n "${GLIA_HARNESS_CDP_URL:-}" && ! "$GLIA_HARNESS_CDP_URL" =~ ^https?://[^/:]+:[0-9]+/?$ ]]; then
+  problems+=("GLIA_HARNESS_CDP_URL (expected http://host:port)")
+fi
+
+if [[ ${#problems[@]} -gt 0 ]]; then
+  say "FAILED"
+  printf '  %s\n' "${problems[@]}"
+  exit 1
+fi
+say "OK (${#needed[@]} variables set: ${needed[*]})"
+exit 0

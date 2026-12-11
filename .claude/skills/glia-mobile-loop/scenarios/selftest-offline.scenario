@@ -1,0 +1,33 @@
+# selftest-offline: regression test of the harness itself. Needs no site, queue, operator or
+# owner Chrome: the app runs with a FAKE site (configure fails, state stays "unconfigured") and the
+# operator side is the mock hub from operator/test/ in a throwaway headless Chrome.
+#   scripts/scenario-run selftest-offline <worktree> --offline --prepare [--app <GliaTestApp.app>]
+# Covers: deeplinks -> markers, XCUITest batches (expectations, taps), screenshots, operator
+# commands + mock steps, cleanup. Failure/flaky paths: GLIA_HARNESS_SELFTEST_FAIL (scenarios/README.md).
+title: Harness self-test (fake site, mock operator hub)
+status: verified
+
+expect: screen main
+expect: state unconfigured
+expect: auth unauthenticated
+expect: no error
+visitor: start fax
+expect: error engagement_start_invalid_kind
+visitor: authenticate without token
+expect: error authenticate_missing_token
+visitor: start chat
+expect: error configure_failed:* within 30s
+expect: state unconfigured
+visitor: open settings
+expect: screen settings
+visitor: close settings
+expect: screen main
+mock: incoming chat
+operator: accept within 15s
+mock: visitor says "selftest hello {run}"
+operator: expect-message "selftest hello {run}" within 10s
+operator: send "selftest reply {run}"
+operator: end
+visitor: end engagement
+expect: error engagement_end_failed:*
+visitor: screenshot final

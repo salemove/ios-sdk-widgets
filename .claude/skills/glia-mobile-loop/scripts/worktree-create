@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Creates the harness worktree(s) for a ticket, outside the owner's checkouts.
+#
+# Usage: worktree-create <TICKET> [slug] [--base <ref>] [--core] [--core-src <path>] [--core-base <ref>]
+#
+#   widgets: ~/.glia-mobile-loop/worktrees/<TICKET>/ios-sdk-widgets  (branch <TICKET>[-<slug>] from --base)
+#   core:    ~/.glia-mobile-loop/worktrees/<TICKET>/ios-sdk          (with --core; same branch name)
+#
+# --base       start point for widgets, default origin/development
+# --core       also create the core worktree from GLIA_HARNESS_CORE_PATH (or --core-src)
+#              and switch the widgets worktree to it with core-local
+# --core-base  start point for core, default origin/development
+#
+# Idempotent: an existing worktree on the expected branch is reused. An existing
+# local branch without a worktree is checked out again (resume).
+# Exit: 0 ok, 1 conflict (branch checked out elsewhere), 2 usage, 3 precondition, 4 git/network failure.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+ticket="" slug="" base="origin/development" with_core=0 core_src="" core_base="origin/development"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --base) base="${2:-}"; shift 2 || usage ;;
+    --core) with_core=1; shift ;;
+    --core-src) core_src="${2:-}"; with_core=1; shift 2 || usage ;;
+    --core-base) core_base="${2:-}"; shift 2 || usage ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) if [[ -z "$ticket" ]]; then ticket="$1"; elif [[ -z "$slug" ]]; then slug="$1"; else usage; fi; shift ;;
+  esac
+done
+[[ "$ticket" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { warn "ticket must look like MOB-1234"; usage; }
+
+branch="$ticket"
+if [[ -n "$slug" ]]; then
+  slug="$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-50)"
+  [[ -n "$slug" ]] && branch="$ticket-$slug"
+fi
+
+widgets_src="${GLIA_HARNESS_WIDGETS_PATH:-$(git -C "$HARNESS_SKILL_DIR" rev-parse --show-toplevel 2>/dev/null)}"
+widgets_src="$(git -C "$widgets_src" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+  || die 3 "cannot locate the ios-sdk-widgets repository (set GLIA_HARNESS_WIDGETS_PATH)"
+
+ticket_dir="$HARNESS_WORKTREES/$ticket"
+mkdir -p "$ticket_dir"
+
+# Creates or reuses one worktree. $1 repo git dir, $2 target path, $3 start point.
+make_worktree() {
+  local repo="$1" path="$2" start="$3" label="$4"
+  local remote_branch="${start#origin/}"
+
+  if [[ -e "$path/.git" ]]; then
+    local current
+    current="$(git -C "$path" symbolic-ref --short -q HEAD || true)"
+    [[ "$current" == "$branch" ]] || die 1 "$label worktree exists on branch '$current', expected '$branch'"
+    say "$label: reusing $path ($branch)"
+    return 0
+  fi
+  [[ -e "$path" ]] && die 1 "$path exists but is not a worktree"
+
+  if [[ "$start" == origin/* ]]; then
+    git -C "$repo" fetch --quiet origin "$remote_branch" 2>/dev/null || die 4 "$label: git fetch origin $remote_branch failed"
+  fi
+  git -C "$repo" rev-parse --verify --quiet "$start^{commit}" >/dev/null || die 3 "$label: start point '$start' not found"
+
+  if git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
+    local where
+    where="$(git -C "$repo" worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree /{w=substr($0,10)} $0==b{print w}')"
+    [[ -z "$where" ]] || die 1 "$label: branch $branch is already checked out at $where"
+    git -C "$repo" worktree add --quiet "$path" "$branch" 2>&1 | tail -3
+    [[ -e "$path/.git" ]] || die 4 "$label: git worktree add failed"
+    say "$label: resumed existing branch $branch at $path"
+  else
+    git -C "$repo" worktree add --quiet --no-track -b "$branch" "$path" "$start" 2>&1 | tail -3
+    [[ -e "$path/.git" ]] || die 4 "$label: git worktree add failed"
+    say "$label: created $path ($branch from $start @ $(git -C "$path" rev-parse --short HEAD))"
+  fi
+}
+
+widgets_wt="$ticket_dir/ios-sdk-widgets"
+make_worktree "$widgets_src" "$widgets_wt" "$base" "widgets"
+
+core_wt=""
+if [[ $with_core -eq 1 ]]; then
+  if [[ -z "$core_src" ]]; then
+    load_env
+    require_vars GLIA_HARNESS_CORE_PATH
+    core_src="$GLIA_HARNESS_CORE_PATH"
+  fi
+  core_git="$(git -C "$core_src" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+    || die 3 "core source is not a git checkout (GLIA_HARNESS_CORE_PATH / --core-src)"
+  core_wt="$ticket_dir/ios-sdk"
+  make_worktree "$core_git" "$core_wt" "$core_base" "core"
+fi
+
+"$HARNESS_SCRIPTS_DIR/run-cost" "$ticket" --touch >/dev/null 2>&1 || true
+
+{
+  printf 'TICKET=%s\nBRANCH=%s\nBASE=%s\nWIDGETS_WORKTREE=%s\n' "$ticket" "$branch" "$base" "$widgets_wt"
+  [[ -n "$core_wt" ]] && printf 'CORE_BASE=%s\nCORE_WORKTREE=%s\n' "$core_base" "$core_wt"
+} > "$ticket_dir/meta"
+
+if [[ -n "$core_wt" ]]; then
+  "$HARNESS_SCRIPTS_DIR/core-local" "$widgets_wt" "$core_wt" || exit $?
+fi
+
+say "worktree: $widgets_wt"
+[[ -n "$core_wt" ]] && say "core worktree: $core_wt"
+exit 0

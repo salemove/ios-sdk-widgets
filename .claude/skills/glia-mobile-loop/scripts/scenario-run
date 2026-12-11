@@ -1,0 +1,1199 @@
+#!/usr/bin/env python3
+# Runs a platform-neutral scenario: visitor on the iOS simulator, operator in GliaHub.
+#
+# Usage: scenario-run <scenario-name-or-path> <worktree> [--run <TICKET>] [--retry] [--video-on-failure] [--prepare] [--app <.app>] [--offline] [--no-operator-screenshots]
+#        scenario-run --dry-run <scenario-name-or-path|all>...
+#
+# Scenario format and vocabulary: scenarios/README.md. Visitor deeplinks go through
+# `xcrun simctl openurl`; visitor segments and expectations run as XCUITest (uitests/), consecutive
+# ones batched into one `xcodebuild test-without-building`; operator steps call operator/operator.
+#
+#   --run T              run dir runs/T/ (default: ticket of a harness worktree, else _adhoc)
+#   --retry              one automatic retry after a failure (exit 1 or 4); a pass on retry is FLAKY (5)
+#   --video-on-failure   record the simulator; keep the video only when the attempt fails
+#   --prepare            run scripts/sim-prepare first (fresh install + launch); before a retry too
+#   --app <.app>         GliaTestApp to install with --prepare (default: the worktree's build)
+#   --offline            harness self-test: fake site for sim-prepare, mock hub + throwaway Chrome
+#                        for the operator (operator/test/), `mock:` steps allowed. Never touches
+#                        ~/.glia-mobile-loop/env or the owner's Chrome.
+#   --no-operator-screenshots   skip the hub screenshot after each passing operator step
+#   --dry-run            parse, validate and list the resolved steps (iOS mapping); runs nothing
+#
+# Output: runs/<T>/scenario/<name>/summary.md and attempt-<n>/{result.md,screenshots/,logs/,operator/,video.mp4}
+# Exit: 0 pass, 1 scenario failed, 2 usage / invalid scenario, 3 precondition missing (env, operator
+#       not ready, simulator or app not prepared), 4 infrastructure (xcodebuild, simulator, CDP, selector),
+#       5 flaky (failed, then passed on the retry), 6 a DRAFT scenario (status: unverified) failed: the
+#       scenario itself may be wrong, so this is not a verdict on the code.
+# Every failed try of a live run is recorded in failures/ (scripts/failure-log); every live run of a
+# scenario from scenarios/ is appended to scenarios/history.tsv; the run's cost report is refreshed.
+# Test-only: GLIA_HARNESS_SELFTEST_FAIL=<step>[:<attempt>[,<attempt>]] (with --offline) makes that
+# expectation fail on purpose on the given attempts (default 1), to prove the failure/flaky paths.
+
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+
+SCRIPTS_DIR = os.path.dirname(os.path.realpath(__file__))
+SKILL_DIR = os.path.dirname(SCRIPTS_DIR)
+SCENARIOS_DIR = os.path.join(SKILL_DIR, "scenarios")
+UITESTS_DIR = os.path.join(SKILL_DIR, "uitests")
+OPERATOR_DIR = os.path.join(SKILL_DIR, "operator")
+OPERATOR_BIN = os.path.join(OPERATOR_DIR, "operator")
+HARNESS_HOME = os.environ.get("GLIA_HARNESS_HOME") or os.path.expanduser("~/.glia-mobile-loop")
+UITESTS_DD = os.path.join(HARNESS_HOME, "dd", "uitests")
+SIM_NAME = "Harness iPhone 17"  # latest installed iOS; created by scripts/lib.sh
+BUNDLE_ID = "com.glia.GliaTestApp"
+URL_SCHEME = "gliatestapp"
+SCENARIO_EXT = ".scenario"
+CHROME_BIN = os.environ.get("CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+INJECTED = "__selftest_injected_failure__"
+
+EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_PRECONDITION, EXIT_INFRA, EXIT_FLAKY, EXIT_DRAFT_FAIL = 0, 1, 2, 3, 4, 5, 6
+PROG = "scenario-run"
+
+
+def say(msg):
+    print("%s: %s" % (PROG, msg), flush=True)
+
+
+class Stop(Exception):
+    """Ends the run with an exit code and a one-line reason."""
+
+    def __init__(self, code, message):
+        Exception.__init__(self, message)
+        self.code = code
+        self.message = message
+
+
+# ---------------------------------------------------------------------------
+# Scenario parsing
+# ---------------------------------------------------------------------------
+
+DEFAULT_TIMEOUTS = {
+    "expectState": 30, "expectMessage": 30, "sendChatMessage": 20, "acceptOpenURLDialog": 5,
+}
+VISITOR_TIMEOUT = 15
+ALERT_BUTTONS = ("positive", "negative", "close")
+SCREENS = ("main", "chat", "call", "survey", "secure_messaging", "settings", "bubble")
+STATES = ("unconfigured", "idle", "queued", "engaged_chat", "engaged_audio", "engaged_video",
+          "secure_messaging", "ended", "engaged_unknown")
+OPERATOR_COMMANDS = ("check", "accept", "send", "expect-message", "end", "expect-engagement-ended",
+                     "set-available", "set-unavailable", "reconnect")
+
+
+class Step(object):
+    def __init__(self, num, side, text, line):
+        self.num = num          # 1-based step number
+        self.side = side        # visitor | operator | expect | mock
+        self.text = text        # step text after "side:"
+        self.line = line        # line number in the file
+        self.kind = None        # deeplink | segment | operator | mock
+        self.deeplink = None    # path+query after gliatestapp://, or "@auth" (JWT)
+        self.segment = None     # dict for the XCUITest step
+        self.op_args = None     # operator CLI arguments
+        self.mock = None        # JSON for operator/test/control.mjs
+        self.timeout = None
+        self.optional = False
+
+    @property
+    def title(self):
+        return "%s: %s" % (self.side, self.text)
+
+    def describe(self):
+        if self.kind == "deeplink":
+            target = "auth/authenticate?token=<JWT from scripts/jwt>" if self.deeplink == "@auth" else self.deeplink
+            return "simctl openurl %s://%s" % (URL_SCHEME, target)
+        if self.kind == "segment":
+            params = {k: v for k, v in self.segment.items() if k != "op"}
+            return "XCUITest %s %s" % (self.segment["op"], json.dumps(params, ensure_ascii=False) if params else "")
+        if self.kind == "operator":
+            return "operator/operator " + " ".join(shlex.quote(a) for a in self.op_args)
+        return "mock hub control " + json.dumps(self.mock)
+
+
+class Scenario(object):
+    def __init__(self, path):
+        self.path = path
+        self.name = os.path.basename(path)
+        if self.name.endswith(SCENARIO_EXT):
+            self.name = self.name[: -len(SCENARIO_EXT)]
+        self.title = ""
+        self.status = "verified"
+        self.steps = []
+
+    @property
+    def needs_operator(self):
+        return any(s.side == "operator" for s in self.steps)
+
+    @property
+    def needs_jwt(self):
+        return any(s.deeplink == "@auth" for s in self.steps)
+
+    @property
+    def needs_mock(self):
+        return any(s.side == "mock" for s in self.steps)
+
+
+def resolve_scenario_path(arg):
+    candidates = [arg, arg + SCENARIO_EXT, os.path.join(SCENARIOS_DIR, arg), os.path.join(SCENARIOS_DIR, arg + SCENARIO_EXT)]
+    for c in candidates:
+        if os.path.isfile(c):
+            return os.path.abspath(c)
+    raise Stop(EXIT_USAGE, "scenario not found: %s (looked in %s)" % (arg, SCENARIOS_DIR))
+
+
+def all_scenarios():
+    return sorted(os.path.join(SCENARIOS_DIR, f) for f in os.listdir(SCENARIOS_DIR) if f.endswith(SCENARIO_EXT))
+
+
+def strip_comment(text):
+    """Removes a trailing `# comment` that is outside double quotes."""
+    quoted = False
+    for i, c in enumerate(text):
+        if c == '"':
+            quoted = not quoted
+        elif c == "#" and not quoted and (i == 0 or text[i - 1].isspace()):
+            return text[:i].rstrip()
+    return text
+
+
+def split_options(tokens):
+    """Strips trailing `within <N>s` and `if shown`; returns (tokens, timeout, optional)."""
+    timeout, optional = None, False
+    changed = True
+    while changed:
+        changed = False
+        if len(tokens) >= 2 and tokens[-2] == "within" and re.match(r"^\d+(\.\d+)?s$", tokens[-1]):
+            timeout = float(tokens[-1][:-1])
+            timeout = int(timeout) if timeout.is_integer() else timeout
+            tokens = tokens[:-2]
+            changed = True
+        if len(tokens) >= 2 and tokens[-2:] == ["if", "shown"]:
+            optional = True
+            tokens = tokens[:-2]
+            changed = True
+    return tokens, timeout, optional
+
+
+def seg(op, **params):
+    d = {"op": op}
+    d.update({k: v for k, v in params.items() if v is not None})
+    return d
+
+
+def parse_visitor(step, t):
+    w = " ".join(t)
+    if len(t) == 2 and t[0] == "start" and re.match(r"^[a-z_]+$", t[1]):
+        step.kind, step.deeplink = "deeplink", "engagement/start?kind=" + t[1]
+    elif w == "end engagement":
+        step.kind, step.deeplink = "deeplink", "engagement/end"
+    elif w == "clear session":
+        step.kind, step.deeplink = "deeplink", "session/clear"
+    elif w == "authenticate":
+        step.kind, step.deeplink = "deeplink", "@auth"
+    elif w == "authenticate without token":
+        step.kind, step.deeplink = "deeplink", "auth/authenticate"
+    elif w == "deauthenticate":
+        step.kind, step.deeplink = "deeplink", "auth/deauthenticate"
+    elif w == "open settings":
+        step.kind, step.deeplink = "deeplink", "widgets/settings"
+    elif w == "close settings":
+        step.kind, step.segment = "segment", seg("closeSettings")
+    elif len(t) == 2 and t[0] == "send":
+        step.kind, step.segment = "segment", seg("sendChatMessage", text=t[1])
+    elif len(t) == 4 and t[:3] == ["send", "secure", "message"]:
+        step.kind, step.segment = "segment", seg("sendSecureMessage", text=t[3])
+    elif w == "end engagement from ui":
+        step.kind, step.segment = "segment", seg("endEngagementUI")
+    elif w == "close engagement screen":
+        step.kind, step.segment = "segment", seg("closeEngagementUI")
+    elif len(t) == 3 and t[:2] == ["tap", "alert"] and t[2] in ALERT_BUTTONS:
+        step.kind, step.segment = "segment", seg("tapAlertButton", name=t[2])
+    elif w == "submit survey":
+        step.kind, step.segment = "segment", seg("submitSurvey")
+    elif w == "dismiss survey":
+        step.kind, step.segment = "segment", seg("dismissSurvey")
+    elif len(t) == 4 and t[:3] == ["tap", "survey", "option"]:
+        step.kind, step.segment = "segment", seg("tapSurveyOption", text=t[3])
+    elif w == "accept open url dialog":
+        step.kind, step.segment = "segment", seg("acceptOpenURLDialog")
+    elif len(t) == 2 and t[0] == "screenshot":
+        step.kind, step.segment = "segment", seg("screenshot")
+    else:
+        return False
+    return True
+
+
+def parse_expect(step, t):
+    if len(t) >= 2 and t[0] == "state":
+        values = [v for v in t[1:] if v != "or"]
+        bad = [v for v in values if v not in STATES]
+        if bad or not values:
+            raise ValueError("unknown state %s (known: %s)" % (", ".join(bad) or "-", ", ".join(STATES)))
+        step.segment = seg("expectState", values=values)
+    elif len(t) == 2 and t[0] == "auth" and t[1] in ("authenticated", "unauthenticated"):
+        step.segment = seg("expectAuthState", value=t[1])
+    elif len(t) == 2 and t[0] == "error":
+        step.segment = seg("expectLastError", value=t[1])
+    elif t == ["no", "error"]:
+        step.segment = seg("expectNoError")
+    elif len(t) == 4 and t[:2] == ["message", "from"] and t[2] in ("visitor", "operator"):
+        step.segment = seg("expectMessage", role=t[2], text=t[3])
+    elif len(t) == 2 and t[0] == "screen":
+        if t[1] not in SCREENS:
+            raise ValueError("unknown screen %s (known: %s)" % (t[1], ", ".join(SCREENS)))
+        step.segment = seg("expectScreen", name=t[1])
+    elif len(t) == 3 and t[:2] == ["visitor", "video"] and t[2] in ("on", "off"):
+        step.segment = seg("expectVisitorVideo", value=t[2])
+    elif t == ["visitor", "video", "stays", "on"]:
+        step.segment = seg("expectVisitorVideo", value="stays-on")
+    elif t == ["visitor", "preview", "visible"]:
+        step.segment = seg("expectVisitorPreview")
+    elif t == ["visitor", "preview", "stays", "visible"]:
+        step.segment = seg("expectVisitorPreview", value="stays")
+    elif t == ["call", "connected"]:
+        step.segment = seg("expectCallConnected")
+    elif t == ["survey"]:
+        step.segment = seg("expectScreen", name="survey")
+    elif len(t) == 2 and t[0] == "alert":
+        step.segment = seg("expectAlert", name=t[1])
+    else:
+        return False
+    step.kind = "segment"
+    return True
+
+
+def parse_operator(step, t):
+    if not t or t[0] not in OPERATOR_COMMANDS:
+        return False
+    cmd, rest = t[0], t[1:]
+    if cmd in ("send", "expect-message"):
+        if len(rest) != 1:
+            raise ValueError('%s takes one quoted text: operator: %s "<text>"' % (cmd, cmd))
+    elif cmd == "accept":
+        if rest and rest[0] == "--media":
+            rest = rest[1:]
+        if len(rest) > 1 or (rest and rest[0] not in ("chat", "audio", "video")):
+            raise ValueError("accept takes an optional media: chat | audio | video")
+        rest = ["--media", rest[0]] if rest else []
+    elif rest:
+        raise ValueError("%s takes no arguments" % cmd)
+    step.kind, step.op_args = "operator", [cmd] + rest
+    if step.timeout is not None:
+        step.op_args += ["--timeout", str(int(step.timeout))]
+    return True
+
+
+def parse_mock(step, t):
+    w = " ".join(t)
+    if len(t) == 2 and t[0] == "incoming" and t[1] in ("chat", "audio", "video"):
+        step.mock = {"incoming": t[1]}
+    elif len(t) == 3 and t[:2] == ["visitor", "says"]:
+        step.mock = {"visitorSay": t[2]}
+    elif w == "visitor ends":
+        step.mock = {"visitorEnd": True}
+    elif w == "operator unavailable":
+        step.mock = {"available": False}
+    elif w == "operator available":
+        step.mock = {"available": True}
+    else:
+        return False
+    step.kind = "mock"
+    return True
+
+
+def parse_scenario(path):
+    sc = Scenario(path)
+    errors = []
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    for lineno, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^([a-z]+):\s*(.*)$", line)
+        if not m:
+            errors.append("line %d: expected '<side>: <step>' or a directive: %s" % (lineno, line))
+            continue
+        key, rest = m.group(1), m.group(2).strip()
+        if key == "title":
+            sc.title = rest
+            continue
+        if key == "status":
+            if rest not in ("verified", "unverified"):
+                errors.append("line %d: status must be verified or unverified" % lineno)
+            sc.status = rest
+            continue
+        if key not in ("visitor", "operator", "expect", "mock"):
+            errors.append("line %d: unknown side '%s' (visitor, operator, expect, mock)" % (lineno, key))
+            continue
+        # A trailing comment after the step: `... # note` (outside quotes).
+        try:
+            tokens = shlex.split(rest, comments=True, posix=True)
+        except ValueError as e:
+            errors.append("line %d: %s" % (lineno, e))
+            continue
+        tokens, timeout, optional = split_options(tokens)
+        step = Step(len(sc.steps) + 1, key, strip_comment(rest), lineno)
+        step.timeout, step.optional = timeout, optional
+        try:
+            ok = {"visitor": parse_visitor, "expect": parse_expect, "operator": parse_operator,
+                  "mock": parse_mock}[key](step, tokens)
+        except ValueError as e:
+            errors.append("line %d: %s" % (lineno, e))
+            continue
+        if not ok:
+            errors.append("line %d: unknown %s step: %s (see scenarios/README.md)" % (lineno, key, rest))
+            continue
+        if step.kind == "segment":
+            step.segment["timeout"] = timeout or DEFAULT_TIMEOUTS.get(step.segment["op"], VISITOR_TIMEOUT)
+            if optional:
+                step.segment["optional"] = True
+        elif optional:
+            errors.append("line %d: 'if shown' only applies to visitor/expect UI steps" % lineno)
+        sc.steps.append(step)
+    if not sc.steps and not errors:
+        errors.append("no steps")
+    if errors:
+        raise Stop(EXIT_USAGE, "invalid scenario %s:\n  " % path + "\n  ".join(errors))
+    return sc
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def run_cmd(args, log=None, env=None, timeout=None, redact=None):
+    """Runs a command, appends the (redacted) command line and its output to `log`."""
+    shown = redact or " ".join(shlex.quote(a) for a in args)
+    started = time.time()
+    try:
+        p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=timeout,
+                           universal_newlines=True)
+        code, out = p.returncode, p.stdout
+    except subprocess.TimeoutExpired as e:
+        code, out = 124, (e.stdout or "") if isinstance(e.stdout, str) else ""
+        out += "\n[%s] timed out after %ss" % (PROG, timeout)
+    except OSError as e:
+        code, out = 127, str(e)
+    if log:
+        with open(log, "a") as f:
+            f.write("$ %s\n%s\n[exit %d, %.1fs]\n\n" % (shown, out.rstrip(), code, time.time() - started))
+    return code, out
+
+
+def slug(text, limit=40):
+    s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return s[:limit].strip("-") or "step"
+
+
+def fmt_secs(s):
+    return "%.1f s" % s
+
+
+def md_cell(text):
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def rel(path, base):
+    return os.path.relpath(path, base) if path else ""
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def wait_http(url, seconds):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            urllib.request.urlopen(url, timeout=1).read()
+            return True
+        except Exception:
+            time.sleep(0.2)
+    return False
+
+
+def ticket_from_worktree(wt):
+    root = os.path.realpath(os.path.join(HARNESS_HOME, "worktrees"))
+    if wt.startswith(root + os.sep):
+        parts = wt[len(root) + 1:].split(os.sep)
+        if len(parts) >= 2:
+            return parts[0]
+    return None
+
+
+def harness_sim():
+    code, out = run_cmd(["xcrun", "simctl", "list", "devices", "-j"])
+    if code != 0:
+        raise Stop(EXIT_INFRA, "xcrun simctl list failed")
+    for devices in json.loads(out).get("devices", {}).values():
+        for d in devices:
+            if d.get("name") == SIM_NAME and d.get("isAvailable", True):
+                return d["udid"], d.get("state")
+    return None, None
+
+
+def app_pid(udid):
+    code, out = run_cmd(["xcrun", "simctl", "spawn", udid, "launchctl", "list"])
+    for line in out.splitlines():
+        if "UIKitApplication:%s" % BUNDLE_ID in line:
+            return line.split("\t")[0]
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Offline operator (mock hub + throwaway Chrome)
+# ---------------------------------------------------------------------------
+
+class OfflineOperator(object):
+    def __init__(self):
+        self.work = tempfile.mkdtemp(prefix="glia-harness-offline.")
+        self.procs = []
+        self.cdp = self.hub = None
+
+    def start(self):
+        if not os.path.isdir(os.path.join(OPERATOR_DIR, "node_modules", "playwright-core")):
+            raise Stop(EXIT_PRECONDITION, "operator dependencies missing: run 'npm ci' in operator/")
+        if not os.access(CHROME_BIN, os.X_OK):
+            raise Stop(EXIT_PRECONDITION, "Chrome not found at %s (set CHROME_BIN)" % CHROME_BIN)
+        cdp_port, mock_port = free_port(), free_port()
+        self.cdp = "http://127.0.0.1:%d" % cdp_port
+        self.hub = "http://127.0.0.1:%d" % mock_port
+        with open(os.path.join(self.work, "env-empty"), "w"):
+            pass
+        chrome_log = open(os.path.join(self.work, "chrome.log"), "w")
+        self.procs.append(subprocess.Popen(
+            [CHROME_BIN, "--headless=new", "--remote-debugging-port=%d" % cdp_port,
+             "--user-data-dir=%s" % os.path.join(self.work, "profile"), "--no-first-run",
+             "--no-default-browser-check", "about:blank"], stdout=chrome_log, stderr=subprocess.STDOUT))
+        mock_log = open(os.path.join(self.work, "mock.log"), "w")
+        self.procs.append(subprocess.Popen(
+            ["node", os.path.join(OPERATOR_DIR, "test", "mock-server.mjs"), str(mock_port)],
+            stdout=mock_log, stderr=subprocess.STDOUT))
+        if not wait_http(self.cdp + "/json/version", 15):
+            raise Stop(EXIT_INFRA, "offline: throwaway Chrome did not start")
+        if not wait_http(self.hub + "/__state", 10):
+            raise Stop(EXIT_INFRA, "offline: mock hub did not start")
+
+    def env(self):
+        env = dict(os.environ)
+        env.update({"GLIA_HARNESS_CDP_URL": self.cdp, "GLIA_HARNESS_HUB_URL": self.hub + "/",
+                    "GLIA_HARNESS_ENV_FILE": os.path.join(self.work, "env-empty"),
+                    "TMPDIR": self.work})
+        return env
+
+    def control(self, payload, log):
+        code, out = run_cmd(["node", os.path.join(OPERATOR_DIR, "test", "control.mjs"), self.cdp, self.hub,
+                             json.dumps(payload)], log=log, env=self.env(), timeout=30)
+        return code
+
+    def fake_env_file(self):
+        path = os.path.join(self.work, "fake.env")
+        with open(path, "w") as f:
+            f.write("GLIA_HARNESS_ENV=beta\nGLIA_HARNESS_SITE_ID=00000000-0000-0000-0000-000000000000\n"
+                    "GLIA_HARNESS_QUEUE_ID=00000000-0000-0000-0000-000000000001\n"
+                    "GLIA_HARNESS_CDP_URL=%s\n" % self.cdp)
+        os.chmod(path, 0o600)
+        return path
+
+    def stop(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(10)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+        shutil.rmtree(self.work, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Runner
+# ---------------------------------------------------------------------------
+
+class Runner(object):
+    def __init__(self, scenario, wt, opts):
+        self.sc = scenario
+        self.wt = wt
+        self.opts = opts
+        ticket = opts["run"] or ticket_from_worktree(wt) or "_adhoc"
+        if not re.match(r"^[A-Za-z0-9._-]+$", ticket):
+            raise Stop(EXIT_USAGE, "invalid --run value")
+        self.ticket = ticket
+        self.run_dir = os.path.join(SKILL_DIR, "runs", ticket)
+        self.out_dir = os.path.join(self.run_dir, "scenario", scenario.name)
+        self.udid = None
+        self.xctestrun = None
+        self.offline = None
+        self.op_env = dict(os.environ)
+        self.run_token = "%s-%s" % (ticket, time.strftime("%H%M%S"))
+        self.inject = self.parse_inject()
+
+    # -- preconditions -----------------------------------------------------
+
+    def parse_inject(self):
+        value = os.environ.get("GLIA_HARNESS_SELFTEST_FAIL", "")
+        if not value:
+            return None
+        if not self.opts["offline"]:
+            raise Stop(EXIT_USAGE, "GLIA_HARNESS_SELFTEST_FAIL is only honoured with --offline")
+        m = re.match(r"^(\d+)(?::([\d,]+))?$", value)
+        if not m:
+            raise Stop(EXIT_USAGE, "GLIA_HARNESS_SELFTEST_FAIL must be <step>[:<attempt>,...]")
+        num, attempts = int(m.group(1)), [int(a) for a in (m.group(2) or "1").split(",")]
+        step = next((s for s in self.sc.steps if s.num == num), None)
+        ok = step and ((step.kind == "segment" and step.segment["op"].startswith("expect"))
+                       or (step.kind == "operator" and step.op_args[0] == "expect-message"))
+        if not ok:
+            raise Stop(EXIT_USAGE, "GLIA_HARNESS_SELFTEST_FAIL: step %d is not an expectation" % num)
+        return num, attempts
+
+    def preconditions(self, log):
+        notes = []
+        if self.opts["offline"]:
+            if self.sc.needs_jwt:
+                raise Stop(EXIT_USAGE, "--offline cannot run a scenario that authenticates with a JWT")
+            self.offline = OfflineOperator()
+            self.offline.start()
+            self.op_env = self.offline.env()
+            if self.offline.control({"reset": True, "loggedIn": True, "available": True}, log) != 0:
+                raise Stop(EXIT_INFRA, "offline: mock hub control failed (log: %s)" % log)
+            notes.append("offline (mock hub, throwaway Chrome)")
+        else:
+            if self.sc.needs_mock:
+                raise Stop(EXIT_USAGE, "'mock:' steps need --offline")
+            args = [os.path.join(SCRIPTS_DIR, "env-check")] + (["--need", "jwt"] if self.sc.needs_jwt else [])
+            code, out = run_cmd(args, log=log)
+            if code != 0:
+                raise Stop(EXIT_PRECONDITION if code in (1, 3) else EXIT_INFRA,
+                           "env-check failed: " + " ".join(l.strip() for l in out.strip().splitlines()[-3:]))
+            notes.append("env")
+        if self.sc.needs_operator:
+            code, out = self.operator(["check"], log)
+            first = out.strip().splitlines()[0] if out.strip() else ""
+            if code != 0:
+                state = re.search(r"STATE=(\S+)", first)
+                raise Stop(EXIT_INFRA if code == 1 else EXIT_PRECONDITION,
+                           "operator not ready: %s (exit %d)" % (state.group(1) if state else first, code))
+            notes.append("operator ready")
+        self.build_uitests(log)
+        self.prepare_simulator(log)
+        notes.append("simulator %s, app pid %s" % (self.udid, app_pid(self.udid)))
+        return notes
+
+    def build_uitests(self, log):
+        products = os.path.join(UITESTS_DD, "Build", "Products")
+        sources = [os.path.join(dp, f) for dp, _, fs in os.walk(UITESTS_DIR) for f in fs
+                   if f.endswith((".swift", ".pbxproj", ".xcscheme"))]
+        newest_source = max(os.path.getmtime(f) for f in sources)
+        runs = sorted((os.path.join(products, f) for f in os.listdir(products) if f.endswith(".xctestrun")),
+                      key=os.path.getmtime) if os.path.isdir(products) else []
+        if runs and os.path.getmtime(runs[-1]) >= newest_source:
+            self.xctestrun = runs[-1]
+            return
+        build_log = os.path.join(self.run_dir, "logs", "uitests-build-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
+        os.makedirs(os.path.dirname(build_log), exist_ok=True)
+        code, _ = run_cmd(["xcodebuild", "build-for-testing", "-project", os.path.join(UITESTS_DIR, "HarnessUITests.xcodeproj"),
+                           "-scheme", "HarnessUITests", "-destination", "generic/platform=iOS Simulator",
+                           "-derivedDataPath", UITESTS_DD, "-scmProvider", "system"], log=build_log, timeout=900)
+        runs = sorted((os.path.join(products, f) for f in os.listdir(products) if f.endswith(".xctestrun")),
+                      key=os.path.getmtime) if os.path.isdir(products) else []
+        if code != 0 or not runs:
+            raise Stop(EXIT_INFRA, "uitests build-for-testing failed (log: %s)" % build_log)
+        self.xctestrun = runs[-1]
+
+    def prepare_simulator(self, log):
+        if self.opts["prepare"]:
+            args = [os.path.join(SCRIPTS_DIR, "sim-prepare"), self.wt, "--run", self.ticket]
+            if self.opts["app"]:
+                args += ["--app", self.opts["app"]]
+            env = dict(os.environ)
+            if self.offline:
+                env["GLIA_HARNESS_ENV_FILE"] = self.offline.fake_env_file()
+            code, out = run_cmd(args, log=log, env=env, timeout=600)
+            if code != 0:
+                raise Stop(EXIT_INFRA if code == 4 else EXIT_PRECONDITION,
+                           "sim-prepare failed (exit %d): %s" % (code, out.strip().splitlines()[-1] if out.strip() else ""))
+        udid, state = harness_sim()
+        if not udid:
+            raise Stop(EXIT_PRECONDITION, "simulator '%s' not found: run scripts/sim-prepare or pass --prepare" % SIM_NAME)
+        if state != "Booted":
+            raise Stop(EXIT_PRECONDITION, "simulator '%s' is %s: run scripts/sim-prepare or pass --prepare" % (SIM_NAME, state))
+        if not app_pid(udid):
+            raise Stop(EXIT_PRECONDITION, "GliaTestApp is not running on '%s': run scripts/sim-prepare or pass --prepare" % SIM_NAME)
+        self.udid = udid
+
+    # -- side effects ------------------------------------------------------
+
+    def operator(self, args, log, run_dir=None):
+        cmd = [OPERATOR_BIN] + args + ["--run-dir", run_dir or self.out_dir]
+        timeout = 120
+        if "--timeout" in args:
+            timeout = float(args[args.index("--timeout") + 1]) + 60
+        return run_cmd(cmd, log=log, env=self.op_env, timeout=timeout)
+
+    def openurl(self, path, log):
+        if path == "@auth":
+            code, out = run_cmd([os.path.join(SCRIPTS_DIR, "jwt")], log=log)
+            token_path = out.strip().splitlines()[-1] if out.strip() else ""
+            if code != 0 or not os.path.isfile(token_path):
+                return EXIT_PRECONDITION, "scripts/jwt failed (exit %d)" % code
+            try:
+                with open(token_path) as f:
+                    token = f.read().strip()
+            finally:
+                shutil.rmtree(os.path.dirname(token_path), ignore_errors=True)
+            url = "%s://auth/authenticate?token=%s" % (URL_SCHEME, urllib.parse.quote(token, safe=""))
+            code, out = run_cmd(["xcrun", "simctl", "openurl", self.udid, url], log=log,
+                                redact="xcrun simctl openurl %s %s://auth/authenticate?token=<redacted>" % (self.udid, URL_SCHEME))
+            del token, url
+        else:
+            code, out = run_cmd(["xcrun", "simctl", "openurl", self.udid, "%s://%s" % (URL_SCHEME, path)], log=log)
+        if code != 0:
+            return EXIT_INFRA, "simctl openurl failed: %s" % out.strip().splitlines()[-1:]
+        return EXIT_PASS, ""
+
+    def sim_screenshot(self, path, log):
+        run_cmd(["xcrun", "simctl", "io", self.udid, "screenshot", path], log=log, timeout=30)
+        return path if os.path.isfile(path) else ""
+
+    def run_batch(self, batch, att, log):
+        """Runs XCUITest steps in one xcodebuild invocation. Returns (code, per-step results, overhead)."""
+        att["batches"] += 1
+        n = att["batches"]
+        result_file = os.path.join(att["logs"], "batch-%02d.json" % n)
+        bundle = os.path.join(att["logs"], "batch-%02d.xcresult" % n)
+        xlog = os.path.join(att["logs"], "batch-%02d-xcodebuild.log" % n)
+        payload = []
+        for item in batch:
+            d = dict(item["segment"])
+            d.update({"index": item["num"], "label": item["label"]})
+            if item.get("screenshot"):
+                d["screenshot"] = item["screenshot"]
+            payload.append(d)
+        env = dict(os.environ)
+        env.update({"TEST_RUNNER_HARNESS_STEPS": json.dumps(payload),
+                    "TEST_RUNNER_HARNESS_RESULT_FILE": result_file,
+                    "TEST_RUNNER_HARNESS_DEFAULT_TIMEOUT": str(VISITOR_TIMEOUT)})
+        budget = sum(float(d.get("timeout", VISITOR_TIMEOUT)) for d in payload) + 180
+        started = time.time()
+        code, out = run_cmd(["xcodebuild", "test-without-building", "-xctestrun", self.xctestrun,
+                             "-destination", "platform=iOS Simulator,id=%s" % self.udid,
+                             "-only-testing:HarnessUITests/Segments/testRunSteps",
+                             "-parallel-testing-enabled", "NO", "-resultBundlePath", bundle],
+                            log=xlog, env=env, timeout=budget)
+        wall = time.time() - started
+        results = []
+        if os.path.isfile(result_file):
+            with open(result_file) as f:
+                results = json.load(f)
+        overhead = wall - sum(r.get("seconds", 0) for r in results)
+        att["overheads"].append(overhead)
+        with open(log, "a") as f:
+            f.write("batch %d: xcodebuild exit %d, %.1fs wall, %.1fs overhead, log %s\n\n" % (n, code, wall, overhead, xlog))
+        failed = [r for r in results if r.get("status") != "pass"]
+        if failed:
+            # The step results + xcodebuild log say what failed; a failure xcresult is ~60 MB.
+            shutil.rmtree(bundle, ignore_errors=True)
+            status = failed[0]["status"]
+            return (EXIT_FAIL if status == "fail" else EXIT_INFRA), results, overhead, xlog
+        if code != 0 or len(results) != len(payload):
+            # Kept: the runner never reported, so the xcresult is the only diagnostic.
+            errors = [l.strip() for l in out.splitlines() if re.search(r"error:|Testing failed|Early unexpected exit", l)]
+            reason = errors[0] if errors else "xcodebuild exit %d" % code
+            results.append({"index": batch[len(results)]["num"] if len(results) < len(batch) else 0,
+                            "status": "infra", "seconds": 0, "message": reason[:300], "screenshot": ""})
+            return EXIT_INFRA, results, overhead, xlog
+        shutil.rmtree(bundle, ignore_errors=True)
+        return EXIT_PASS, results, overhead, xlog
+
+    # -- attempt -----------------------------------------------------------
+
+    def attempt(self, number):
+        adir = os.path.join(self.out_dir, "attempt-%d" % number)
+        shutil.rmtree(adir, ignore_errors=True)
+        shots = os.path.join(adir, "screenshots")
+        logs = os.path.join(adir, "logs")
+        for d in (shots, logs):
+            os.makedirs(d)
+        log = os.path.join(logs, "runner.log")
+        att = {"dir": adir, "logs": logs, "batches": 0, "overheads": [], "rows": [], "failure": None,
+               "video": None, "started": time.time()}
+        video_proc = None
+        if self.opts["video"]:
+            att["video"] = os.path.join(adir, "video.mp4")
+            video_proc = subprocess.Popen(["xcrun", "simctl", "io", self.udid, "recordVideo", "--codec=h264", "--force",
+                                           att["video"]], stdout=open(os.path.join(logs, "video.log"), "w"),
+                                          stderr=subprocess.STDOUT)
+        engaged = {"operator": False}
+        code = EXIT_PASS
+        try:
+            code = self.execute(number, att, log, engaged)
+        finally:
+            self.cleanup(att, log, engaged)
+            if video_proc:
+                video_proc.send_signal(signal.SIGINT)
+                try:
+                    video_proc.wait(20)
+                except subprocess.TimeoutExpired:
+                    video_proc.kill()
+                if code == EXIT_PASS and att["video"] and os.path.exists(att["video"]):
+                    os.remove(att["video"])
+                    att["video"] = None
+        att["code"] = code
+        att["seconds"] = time.time() - att["started"]
+        operator_dir = os.path.join(adir, "operator")
+        if os.path.isdir(operator_dir) and not os.listdir(operator_dir):
+            os.rmdir(operator_dir)
+        self.write_result(number, att)
+        return att
+
+    def row(self, att, num, side, text, result, seconds, shot, message=""):
+        att["rows"].append({"num": num, "side": side, "text": text, "result": result, "seconds": seconds,
+                            "screenshot": shot, "message": message})
+
+    def execute(self, number, att, log, engaged):
+        if self.offline:
+            self.offline.control({"reset": True, "loggedIn": True, "available": True}, log)
+        # Preamble: clear the visitor session, then a ping deeplink whose only effect is a known
+        # error marker. Seeing that marker proves both URLs were delivered, i.e. the one-time
+        # SpringBoard "Open in ...?" dialog (tapped by the XCUITest prologue) is out of the way.
+        # A last session/clear resets the error marker; scenario expectations poll, so they wait
+        # for it. Also closes survey/alert/ended screens left by an earlier attempt.
+        started = time.time()
+        msg = ""
+        for path in ("session/clear", "engagement/start?kind=harness_ping"):
+            code, msg = self.openurl(path, log)
+            if code != EXIT_PASS:
+                break
+        if code == EXIT_PASS:
+            pre = [{"num": 0, "label": "harness: deeplinks delivered", "segment": seg("expectLastError", value="engagement_start_invalid_kind", timeout=15)},
+                   {"num": 0, "label": "harness: reset app", "segment": seg("resetUI")},
+                   {"num": 0, "label": "harness: app idle", "segment": seg("expectState", values=["unconfigured", "idle"], timeout=15)}]
+            code, results, _, xlog = self.run_batch(pre, att, log)
+            if code != EXIT_PASS:
+                # On a brand-new simulator the dialog holds both URLs back and may deliver the
+                # clear after the ping, wiping the marker. The dialog is gone now: ping again.
+                code, msg = self.openurl("engagement/start?kind=harness_ping", log)
+                if code == EXIT_PASS:
+                    code, results, _, xlog = self.run_batch(pre, att, log)
+            if code != EXIT_PASS:
+                bad = next((r for r in results if r.get("status") != "pass"), {})
+                msg = "app not ready: %s (log: %s)" % (bad.get("message", "?"), rel(xlog, att["dir"]))
+                code = EXIT_INFRA
+            else:
+                msg = "; ".join(r["note"] for r in results if r.get("note"))
+                code, m = self.openurl("session/clear", log)
+                msg = msg or m
+        self.row(att, 0, "harness", "reset app: clear session, deeplink ping, open-URL dialog, wait idle",
+                 "PASS" if code == EXIT_PASS else "INFRA", time.time() - started, "", msg)
+        if code != EXIT_PASS:
+            att["failure"] = {"num": 0, "title": "harness preamble", "message": msg}
+            return code
+
+        steps = self.sc.steps
+        i = 0
+        while i < len(steps):
+            step = steps[i]
+            if step.kind == "segment":
+                batch = []
+                while i < len(steps) and steps[i].kind == "segment":
+                    s = steps[i]
+                    segment = dict(s.segment)
+                    if self.inject and s.num == self.inject[0] and number in self.inject[1]:
+                        for k in ("value", "text"):
+                            if k in segment:
+                                segment[k] = INJECTED
+                        if "values" in segment:
+                            segment["values"] = [INJECTED]
+                    for k in ("text", "value"):
+                        if k in segment:
+                            segment[k] = segment[k].replace("{run}", self.run_token)
+                    name = "%02d-%s-%s.png" % (s.num, s.side, slug(s.text if s.segment["op"] != "screenshot" else s.text.split()[-1]))
+                    batch.append({"num": s.num, "label": s.title.replace("{run}", self.run_token), "segment": segment,
+                                  "screenshot": os.path.join(att["dir"], "screenshots", name), "step": s})
+                    i += 1
+                code, results, overhead, xlog = self.run_batch(batch, att, log)
+                by_num = {r.get("index"): r for r in results}
+                for item in batch:
+                    r = by_num.get(item["num"])
+                    s = item["step"]
+                    if r is None:
+                        self.row(att, s.num, s.side, s.text, "not run", 0, "")
+                        continue
+                    shot = r.get("screenshot", "")
+                    result = {"pass": "PASS", "fail": "FAIL"}.get(r.get("status"), "INFRA")
+                    self.row(att, s.num, s.side, s.text, result, r.get("seconds", 0), shot,
+                             r.get("message") or r.get("note", ""))
+                    if result != "PASS" and not att["failure"]:
+                        att["failure"] = {"num": s.num, "title": s.title, "message": r.get("message", ""),
+                                          "log": xlog}
+                if code != EXIT_PASS:
+                    if not att["failure"]:
+                        att["failure"] = {"num": batch[0]["num"], "title": batch[0]["step"].title,
+                                          "message": "xcodebuild failed before the step ran", "log": xlog}
+                    self.mark_not_run(att, steps[i:])
+                    return code
+                continue
+
+            started = time.time()
+            shot, message = "", ""
+            if step.kind == "deeplink":
+                code, message = self.openurl(step.deeplink, log)
+            elif step.kind == "mock":
+                payload = json.loads(json.dumps(step.mock).replace("{run}", self.run_token))
+                code = EXIT_PASS if self.offline.control(payload, log) == 0 else EXIT_INFRA
+                message = "" if code == EXIT_PASS else "mock hub control failed"
+            else:
+                args = [a.replace("{run}", self.run_token) for a in step.op_args]
+                if self.inject and step.num == self.inject[0] and number in self.inject[1]:
+                    args[1] = INJECTED
+                op_code, out = self.operator(args, log, run_dir=att["dir"])
+                first = out.strip().splitlines()[0] if out.strip() else ""
+                code = {0: EXIT_PASS, 3: EXIT_FAIL, 2: EXIT_USAGE, 10: EXIT_PRECONDITION, 11: EXIT_PRECONDITION,
+                        12: EXIT_PRECONDITION, 13: EXIT_PRECONDITION}.get(op_code, EXIT_INFRA)
+                reason = re.search(r'REASON="([^"]*)"', first)
+                message = reason.group(1) if reason else ("" if op_code == 0 else first)
+                if op_code == 4:
+                    sel = re.search(r"SELECTOR=(\S+)", first)
+                    message = "operator selector failed (%s): %s" % (sel.group(1) if sel else "?", message)
+                if code == EXIT_PASS:
+                    if args[0] == "accept":
+                        engaged["operator"] = True
+                    elif args[0] in ("end", "expect-engagement-ended"):
+                        engaged["operator"] = False
+                    if not self.opts["no_op_shots"]:
+                        name = "%02d-operator-%s" % (step.num, slug(step.text))
+                        c, _ = self.operator(["screenshot", name], log, run_dir=att["dir"])
+                        src = os.path.join(att["dir"], "operator", name + ".png")
+                        if c == 0 and os.path.isfile(src):
+                            shot = os.path.join(att["dir"], "screenshots", name + ".png")
+                            shutil.move(src, shot)
+                else:
+                    art = re.search(r"^SCREENSHOT=(.+)$", out, re.M)
+                    shot = art.group(1).strip() if art else ""
+                    self.sim_screenshot(os.path.join(att["dir"], "screenshots", "%02d-operator-%s-FAILED-visitor.png"
+                                                     % (step.num, slug(step.text))), log)
+            result = "PASS" if code == EXIT_PASS else ("FAIL" if code == EXIT_FAIL else "INFRA")
+            self.row(att, step.num, step.side, step.text, result, time.time() - started, shot, message)
+            if code != EXIT_PASS:
+                att["failure"] = {"num": step.num, "title": step.title, "message": message}
+                self.mark_not_run(att, steps[i + 1:])
+                return code
+            i += 1
+        return EXIT_PASS
+
+    def mark_not_run(self, att, rest):
+        for s in rest:
+            self.row(att, s.num, s.side, s.text, "not run", 0, "")
+
+    def cleanup(self, att, log, engaged):
+        with open(log, "a") as f:
+            f.write("--- cleanup ---\n")
+        if engaged["operator"] and self.sc.needs_operator:
+            self.operator(["end", "--timeout", "10"], log, run_dir=os.path.join(att["dir"], "cleanup"))
+        if self.udid:
+            for path in ("engagement/end", "session/clear"):
+                run_cmd(["xcrun", "simctl", "openurl", self.udid, "%s://%s" % (URL_SCHEME, path)], log=log, timeout=30)
+
+    # -- reports -----------------------------------------------------------
+
+    def write_result(self, number, att):
+        verdict = {EXIT_PASS: "PASS", EXIT_FAIL: "FAIL", EXIT_INFRA: "INFRA", EXIT_PRECONDITION: "ENV"}.get(att["code"], "ERROR")
+        lines = ["# %s — attempt %d: %s" % (self.sc.name, number, verdict), ""]
+        if self.sc.title:
+            lines += [self.sc.title, ""]
+        lines += ["Run `%s` · simulator %s (%s) · %s · %s" % (self.ticket, SIM_NAME, self.udid,
+                  time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(att["started"])), fmt_secs(att["seconds"])), ""]
+        lines += ["| # | side | step | result | duration | screenshot |", "|---|------|------|--------|----------|------------|"]
+        for r in att["rows"]:
+            shot = r["screenshot"]
+            cell = "[%s](%s)" % (os.path.basename(shot), rel(shot, att["dir"])) if shot and os.path.isfile(shot) else (shot or "-")
+            text = r["text"].replace("{run}", self.run_token)
+            if r["message"]:
+                result = r["result"] + (" (%s)" % r["message"] if r["result"] == "PASS" else ": " + r["message"])
+            else:
+                result = r["result"]
+            lines.append("| %s | %s | %s | %s | %s | %s |" % (r["num"], r["side"], md_cell(text), md_cell(result),
+                                                             fmt_secs(r["seconds"]) if r["result"] != "not run" else "-",
+                                                             md_cell(cell)))
+        lines.append("")
+        if att["failure"]:
+            f = att["failure"]
+            lines.append("**Failed at step %s** (`%s`): %s" % (f["num"], f["title"].replace("{run}", self.run_token), f["message"]))
+            if f.get("log"):
+                lines.append("xcodebuild log: `%s`" % rel(f["log"], att["dir"]))
+            lines.append("")
+        if att["overheads"]:
+            o = att["overheads"]
+            lines.append("XCUITest invocations: %d, xcodebuild overhead %.1f s total (%.1f–%.1f s each)."
+                         % (len(o), sum(o), min(o), max(o)))
+        lines.append("Logs: `logs/runner.log` (commands, operator output), `logs/batch-*` (XCUITest)."
+                     + (" Operator artifacts: `operator/`." if os.path.isdir(os.path.join(att["dir"], "operator")) else "")
+                     + (" Video: `video.mp4`." if att.get("video") else ""))
+        with open(os.path.join(att["dir"], "result.md"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def write_summary(self, verdict, code, attempts, env_problem=None):
+        lines = ["# Scenario %s — %s" % (self.sc.name, verdict), ""]
+        if self.sc.status == "unverified":
+            lines += ["> Scenario file is marked UNVERIFIED (draft, never run green against a live operator).", ""]
+        lines += ["- Run: `%s`, scenario file `%s`" % (self.ticket, os.path.relpath(self.sc.path, SKILL_DIR)),
+                  "- Exit code: %d" % code]
+        if env_problem:
+            lines += ["- Environment not ready (the scenario did not run): %s" % env_problem]
+        lines.append("")
+        if attempts:
+            lines += ["| attempt | result | failing step | duration | report |", "|---|---|---|---|---|"]
+            for n, a in enumerate(attempts, 1):
+                f = a["failure"]
+                fail = "#%s `%s`: %s" % (f["num"], f["title"].replace("{run}", self.run_token), f["message"]) if f else "-"
+                res = {EXIT_PASS: "PASS", EXIT_FAIL: "FAIL", EXIT_INFRA: "INFRA", EXIT_PRECONDITION: "ENV"}.get(a["code"], "ERROR")
+                lines.append("| %d | %s | %s | %s | [result.md](attempt-%d/result.md) |"
+                             % (n, res, md_cell(fail), fmt_secs(a["seconds"]), n))
+            lines.append("")
+            for n, a in enumerate(attempts, 1):
+                ptr = ["attempt-%d/screenshots/" % n, "attempt-%d/logs/" % n]
+                if os.path.isdir(os.path.join(a["dir"], "operator")):
+                    ptr.append("attempt-%d/operator/ (operator failure DOM + screenshot; may contain PII, keep local)" % n)
+                if a.get("video"):
+                    ptr.append("attempt-%d/video.mp4" % n)
+                lines.append("- Attempt %d: %s" % (n, ", ".join("`%s`" % p for p in ptr)))
+        os.makedirs(self.out_dir, exist_ok=True)
+        path = os.path.join(self.out_dir, "summary.md")
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        return path
+
+    # -- main --------------------------------------------------------------
+
+    def run(self):
+        shutil.rmtree(self.out_dir, ignore_errors=True)
+        os.makedirs(self.out_dir)
+        pre_log = os.path.join(self.out_dir, "preconditions.log")
+        say("%s (%d steps%s) run %s" % (self.sc.name, len(self.sc.steps),
+                                        ", UNVERIFIED draft" if self.sc.status == "unverified" else "", self.ticket))
+        attempts = []
+        if not self.opts.get("offline"):
+            run_cmd([os.path.join(SCRIPTS_DIR, "run-cost"), self.ticket, "--touch"])
+        try:
+            try:
+                notes = self.preconditions(pre_log)
+            except Stop as e:
+                summary = self.write_summary("NOT RUN (environment)" if e.code == EXIT_PRECONDITION else "NOT RUN", e.code, [], e.message)
+                say("NOT RUN: %s" % e.message)
+                say("summary: %s" % summary)
+                return e.code
+            say("preconditions OK: " + "; ".join(notes))
+            max_attempts = 2 if self.opts["retry"] else 1
+            for n in range(1, max_attempts + 1):
+                if n > 1 and self.opts["prepare"]:
+                    try:
+                        self.prepare_simulator(pre_log)
+                    except Stop as e:
+                        say("retry: %s" % e.message)
+                        break
+                a = self.attempt(n)
+                attempts.append(a)
+                if a["code"] == EXIT_PASS:
+                    say("attempt %d: PASS (%d steps, %s, %d XCUITest invocations)"
+                        % (n, len(self.sc.steps), fmt_secs(a["seconds"]), a["batches"]))
+                    break
+                f = a["failure"] or {}
+                say("attempt %d: %s at step %s `%s`: %s" % (
+                    n, "FAIL" if a["code"] == EXIT_FAIL else "INFRA" if a["code"] == EXIT_INFRA else "STOPPED",
+                    f.get("num", "?"), f.get("title", "?").replace("{run}", self.run_token), f.get("message", "")[:200]))
+                if a["code"] not in (EXIT_FAIL, EXIT_INFRA):
+                    break
+        finally:
+            if self.offline:
+                self.offline.stop()
+        last = attempts[-1]["code"] if attempts else EXIT_INFRA
+        if last == EXIT_PASS and len(attempts) > 1:
+            code, verdict = EXIT_FLAKY, "FLAKY (passed only on retry)"
+        elif last == EXIT_PASS:
+            code, verdict = EXIT_PASS, "PASS"
+        else:
+            code = last
+            verdict = {EXIT_FAIL: "FAIL", EXIT_INFRA: "INFRA FAILURE", EXIT_PRECONDITION: "NOT READY"}.get(last, "ERROR")
+        if code == EXIT_FAIL and self.sc.status == "unverified":
+            code, verdict = EXIT_DRAFT_FAIL, "DRAFT SCENARIO FAILED (the scenario may be wrong; not a verdict on the code)"
+        summary = self.write_summary(verdict, code, attempts)
+        say("%s (exit %d)" % (verdict, code))
+        say("summary: %s" % summary)
+        self.bookkeeping(code, verdict, attempts)
+        return code
+
+    # -- failure log, history, cost ------------------------------------------
+
+    def build_info(self):
+        def git(*args):
+            code, out = run_cmd(["git", "-C", self.wt] + list(args))
+            return out.strip() if code == 0 else ""
+        core = "?"
+        try:
+            with open(os.path.join(self.wt, "WidgetsDependencies", "Package.swift")) as f:
+                found = re.search(r"ios-bundle/releases/download/([0-9.]+)/GliaCoreSDK", f.read())
+            core = found.group(1) if found else "local checkout"
+        except OSError:
+            pass
+        ios = "?"
+        code, out = run_cmd(["xcrun", "simctl", "list", "devices", "-j"])
+        if code == 0:
+            for runtime, devices in json.loads(out).get("devices", {}).items():
+                if any(d.get("udid") == self.udid for d in devices):
+                    ios = runtime.rsplit("iOS-", 1)[-1].replace("-", ".")
+        return {"branch": git("rev-parse", "--abbrev-ref", "HEAD") or "?", "commit": git("rev-parse", "--short", "HEAD") or "?",
+                "dirty": bool(git("status", "--porcelain")), "core": core, "ios": ios}
+
+    def run_mode(self):
+        try:
+            with open(os.path.join(self.run_dir, "state.md")) as f:
+                found = re.search(r"^mode:[ \t]*([a-z]+)", f.read(), re.M)
+            return found.group(1) if found else ""
+        except OSError:
+            return ""
+
+    def bookkeeping(self, code, verdict, attempts):
+        """Failure log, scenario history and cost report. Never changes the result of the run."""
+        if self.offline:
+            return
+        try:
+            build = self.build_info()
+            failed = [a for a in attempts if a["code"] in (EXIT_FAIL, EXIT_INFRA) and a["failure"]]
+            for a in failed:
+                rows = a["rows"]
+                at = next((i for i, r in enumerate(rows) if str(r["num"]) == str(a["failure"]["num"])), None)
+                row = rows[at] if at is not None else {}
+                before = rows[at - 1] if at else {}
+                text = (row.get("text") or a["failure"]["title"]).replace("{run}", self.run_token)
+                entry = {
+                    "scenario": self.sc.name, "status": self.sc.status, "step_number": a["failure"]["num"],
+                    "step_text": "%s: %s" % (row.get("side", "?"), text), "side": row.get("side", "?"),
+                    "expected": text if row.get("side") == "expect" else "the %s step to succeed" % row.get("side", ""),
+                    "actual": a["failure"]["message"], "result": "fail" if a["code"] == EXIT_FAIL else "infra",
+                    "retry": "none" if len(attempts) == 1 else ("passed" if attempts[-1]["code"] == EXIT_PASS else "failed"),
+                    "ticket": self.ticket, "mode": self.run_mode(), "build": build, "evidence_dir": a["dir"],
+                    "screenshot": row.get("screenshot") or "", "previous_screenshot": before.get("screenshot") or "",
+                    "video": a.get("video") or "", "logs": a["logs"],
+                }
+                source = os.path.join(a["dir"], "failure-entry.json")
+                with open(source, "w") as f:
+                    json.dump(entry, f)
+                _, out = run_cmd([os.path.join(SCRIPTS_DIR, "failure-log"), "add", "--json", source])
+                if out.strip():
+                    say(out.strip().splitlines()[-1].replace("failure-log: ", "failure log: "))
+            if os.path.dirname(os.path.realpath(self.sc.path)) == os.path.realpath(SCENARIOS_DIR):
+                f0 = (attempts[-1]["failure"] or {}) if attempts else {}
+                with open(os.path.join(SCENARIOS_DIR, "history.tsv"), "a") as f:
+                    f.write("\t".join([time.strftime("%Y-%m-%dT%H:%M:%S"), self.sc.name, verdict.split(" ")[0],
+                                       str(f0.get("num", "-")), build["commit"] + ("+" if build["dirty"] else ""),
+                                       build["core"], self.ticket]) + "\n")
+            run_cmd([os.path.join(SCRIPTS_DIR, "run-cost"), self.ticket, "--quiet"])
+        except Exception as e:  # bookkeeping must never turn a result into a crash
+            say("warning: bookkeeping failed: %s" % e)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def usage(msg=None):
+    if msg:
+        print("%s: error: %s" % (PROG, msg), file=sys.stderr)
+    with open(os.path.realpath(__file__)) as f:
+        head = f.read().splitlines()[3:5]
+    print("\n".join(l[2:] for l in head), file=sys.stderr)
+    return EXIT_USAGE
+
+
+def dry_run(names):
+    paths = []
+    for n in names:
+        paths.extend(all_scenarios() if n == "all" else [resolve_scenario_path(n)])
+    failed = 0
+    for p in paths:
+        try:
+            sc = parse_scenario(p)
+        except Stop as e:
+            failed += 1
+            print(e.message)
+            continue
+        needs = [x for x, on in (("operator", sc.needs_operator), ("jwt", sc.needs_jwt), ("--offline", sc.needs_mock)) if on]
+        print("%s: OK, %d steps%s; needs: %s" % (sc.name, len(sc.steps), " (UNVERIFIED)" if sc.status == "unverified" else "",
+                                                 ", ".join(needs) or "simulator only"))
+        for s in sc.steps:
+            print("  %2d %-40s -> %s" % (s.num, s.title[:40], s.describe()))
+    return EXIT_USAGE if failed else EXIT_PASS
+
+
+def main(argv):
+    opts = {"run": None, "retry": False, "video": False, "prepare": False, "app": None, "offline": False,
+            "no_op_shots": False}
+    positional = []
+    dry = False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-h", "--help"):
+            return usage()
+        if a in ("--run", "--app"):
+            if i + 1 >= len(argv):
+                return usage("%s needs a value" % a)
+            opts[a[2:]] = argv[i + 1]
+            i += 2
+            continue
+        flag = {"--retry": "retry", "--video-on-failure": "video", "--prepare": "prepare", "--offline": "offline",
+                "--no-operator-screenshots": "no_op_shots"}.get(a)
+        if flag:
+            opts[flag] = True
+        elif a in ("--dry-run", "--validate"):
+            dry = True
+        elif a.startswith("-"):
+            return usage("unknown option %s" % a)
+        else:
+            positional.append(a)
+        i += 1
+    try:
+        if dry:
+            if not positional:
+                return usage("--dry-run needs a scenario or 'all'")
+            return dry_run(positional)
+        if len(positional) != 2:
+            return usage("expected <scenario> <worktree>")
+        scenario = parse_scenario(resolve_scenario_path(positional[0]))
+        wt = os.path.realpath(positional[1])
+        if not os.path.isdir(os.path.join(wt, "GliaWidgets.xcworkspace")):
+            raise Stop(EXIT_PRECONDITION, "not an ios-sdk-widgets working copy: %s" % positional[1])
+        if opts["app"]:
+            opts["app"] = os.path.realpath(opts["app"])
+            if not opts["prepare"]:
+                return usage("--app only applies with --prepare")
+        runner = Runner(scenario, wt, opts)
+        signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        return runner.run()
+    except Stop as e:
+        print("%s: error: %s" % (PROG, e.message), file=sys.stderr)
+        return e.code
+    except KeyboardInterrupt:
+        print("%s: interrupted" % PROG, file=sys.stderr)
+        return EXIT_INFRA
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,16 @@
+# audio-connected: DRAFT, UNVERIFIED (phase 7). Never run against a live operator.
+# Visitor starts an audio call, operator accepts, the call reaches "connected", operator ends.
+# Open points: the hub may ask the operator Chrome for microphone access (allow it once in the
+# harness profile); `accept audio` asserts the request's media type with UNVERIFIED wording
+# (drop "audio" if it fails on that alone); simulator media is fake, so only state + UI are checked.
+title: Audio call reaches connected; the operator ends it
+status: unverified
+
+visitor: start audio
+visitor: tap alert positive if shown within 8s
+expect: state queued
+operator: accept audio within 60s
+expect: state engaged_audio within 45s
+expect: screen call
+operator: end
+expect: state ended

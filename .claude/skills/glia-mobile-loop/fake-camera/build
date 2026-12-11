@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Builds the fake camera dylib for the iOS simulator and prints its path.
+#
+# Usage: fake-camera/build
+#
+# Output: $GLIA_HARNESS_HOME/fake-camera/libHarnessFakeCamera.dylib (default ~/.glia-mobile-loop), rebuilt
+# only when the source is newer. Exit: 0 built or up to date, 4 compiler failure.
+
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+out_dir="${GLIA_HARNESS_HOME:-$HOME/.glia-mobile-loop}/fake-camera"
+src="$here/HarnessFakeCamera.m"
+out="$out_dir/libHarnessFakeCamera.dylib"
+
+if [[ ! -f "$out" || "$src" -nt "$out" ]]; then
+  mkdir -p "$out_dir"
+  if ! xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -arch arm64 -arch x86_64 \
+      -mios-simulator-version-min=15.1 \
+      -framework Foundation -framework UIKit -framework CoreVideo -framework CoreGraphics -framework QuartzCore \
+      -o "$out" "$src" >&2; then
+    echo "FAILED fake camera build" >&2
+    exit 4
+  fi
+fi
+printf '%s\n' "$out"

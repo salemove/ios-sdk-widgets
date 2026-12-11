@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Removes a ticket's harness worktree(s), local branch(es) and derived data.
+#
+# Usage: worktree-remove <TICKET> [--force] [--keep-branch]
+#
+# Handles ~/.glia-mobile-loop/worktrees/<TICKET>/{ios-sdk-widgets,ios-sdk}, the snapshot
+# reference checkout inside the widgets worktree, and ~/.glia-mobile-loop/dd/<TICKET>.
+# runs/<TICKET>/ (evidence) is kept.
+# Refuses, unless --force, when a worktree has uncommitted or untracked changes, or the
+# branch has commits that are on no remote (unpushed). Never touches a branch that is
+# checked out somewhere else (for example in the owner's checkout).
+# Exit: 0 removed (or nothing to remove), 1 refused, 2 usage, 4 git failure.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+ticket="" force=0 keep_branch=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --force) force=1; shift ;;
+    --keep-branch) keep_branch=1; shift ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) [[ -z "$ticket" ]] || usage; ticket="$1"; shift ;;
+  esac
+done
+[[ "$ticket" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || usage
+
+ticket_dir="$HARNESS_WORKTREES/$ticket"
+meta="$ticket_dir/meta"
+branch="$(sed -n 's/^BRANCH=//p' "$meta" 2>/dev/null)"
+widgets_src="${GLIA_HARNESS_WIDGETS_PATH:-$(git -C "$HARNESS_SKILL_DIR" rev-parse --show-toplevel 2>/dev/null)}"
+
+# Prints problems that make removing worktree $1 / branch $3 of repo $2 unsafe.
+check_safe() {
+  local path="$1" repo="$2" br="$3"
+  if [[ -e "$path/.git" ]]; then
+    local dirty
+    dirty="$(git -C "$path" status --porcelain --untracked-files=normal 2>/dev/null | head -n 5)"
+    [[ -n "$dirty" ]] && printf '  %s: uncommitted changes:\n%s\n' "$path" "$(printf '%s\n' "$dirty" | sed 's/^/    /')"
+  fi
+  if [[ -n "$br" ]] && git -C "$repo" show-ref --verify --quiet "refs/heads/$br"; then
+    local unpushed
+    unpushed="$(git -C "$repo" rev-list --count "refs/heads/$br" --not --remotes 2>/dev/null || echo '?')"
+    [[ "$unpushed" != "0" ]] && printf '  branch %s: %s commit(s) not on any remote\n' "$br" "$unpushed"
+  fi
+}
+
+# Removes worktree $1 of repo $2 and, unless kept, branch $3.
+remove_one() {
+  local path="$1" repo="$2" br="$3" label="$4"
+  if [[ -e "$path/.git" ]]; then
+    local snap="$path/SnapshotTests/__Snapshots__"
+    if [[ -e "$snap/.git" ]]; then
+      local snap_common
+      snap_common="$(git -C "$snap" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+      git -C "$snap_common" worktree remove --force "$snap" 2>/dev/null || rm -rf "$snap"
+      # Prune only the harness's own snapshot cache, never the owner's repositories.
+      [[ "$snap_common" == "$HARNESS_HOME"/* ]] && git -C "$snap_common" worktree prune 2>/dev/null
+    fi
+    git -C "$repo" worktree remove --force "$path" || die 4 "$label: git worktree remove failed"
+    say "$label: removed worktree $path"
+  elif [[ -e "$path" ]]; then
+    warn "$label: $path is not a git worktree; left in place"
+  fi
+  if [[ $keep_branch -eq 0 && -n "$br" ]] && git -C "$repo" show-ref --verify --quiet "refs/heads/$br"; then
+    local where
+    where="$(git -C "$repo" worktree list --porcelain | awk -v b="branch refs/heads/$br" '/^worktree /{w=substr($0,10)} $0==b{print w}')"
+    if [[ -n "$where" ]]; then
+      warn "$label: branch $br is checked out at $where; not deleted"
+    else
+      git -C "$repo" branch -D "$br" >/dev/null || die 4 "$label: could not delete branch $br"
+      say "$label: deleted branch $br"
+    fi
+  fi
+}
+
+widgets_wt="$ticket_dir/ios-sdk-widgets"
+core_wt="$ticket_dir/ios-sdk"
+widgets_repo="$widgets_src"
+[[ -e "$widgets_wt/.git" ]] && widgets_repo="$widgets_wt"
+core_repo=""
+if [[ -e "$core_wt/.git" ]]; then
+  core_repo="$(git -C "$core_wt" rev-parse --path-format=absolute --git-common-dir)"
+fi
+
+if [[ -z "$branch" && ! -e "$widgets_wt" && ! -e "$core_wt" ]]; then
+  rm -rf "${HARNESS_DD_ROOT:?}/${ticket:?}"
+  say "nothing to remove for $ticket"
+  exit 0
+fi
+
+problems="$(check_safe "$widgets_wt" "$widgets_repo" "$branch")"
+[[ -n "$core_repo" ]] && problems+="$(check_safe "$core_wt" "$core_repo" "$branch")"
+if [[ -n "$problems" && $force -eq 0 ]]; then
+  say "REFUSED for $ticket (pass --force to discard):"
+  printf '%s\n' "$problems"
+  exit 1
+fi
+[[ -n "$problems" ]] && warn "discarding (forced):"$'\n'"$problems"
+
+# Resolve the repo git dirs before the worktrees disappear.
+widgets_git="$(git -C "$widgets_repo" rev-parse --path-format=absolute --git-common-dir)"
+if [[ -n "$core_repo" ]]; then
+  remove_one "$core_wt" "$core_repo" "$branch" "core"
+fi
+remove_one "$widgets_wt" "$widgets_git" "$branch" "widgets"
+
+rm -rf "${HARNESS_DD_ROOT:?}/${ticket:?}"
+rm -f "$meta"
+rmdir "$ticket_dir" 2>/dev/null || true
+say "OK $ticket cleaned up (runs/$ticket kept)"
+exit 0

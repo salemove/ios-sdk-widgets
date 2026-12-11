@@ -1,0 +1,19 @@
+# Per-task output: logs, screenshots, xcresult bundles, reports
+runs/
+
+# Node / Playwright
+node_modules/
+
+# Xcode build output (uitests project)
+build/
+DerivedData/
+*.xcresult
+xcuserdata/
+# created by xcodebuild inside the generated project; not part of it
+uitests/HarnessUITests.xcodeproj/project.xcworkspace/
+
+# Never commit harness config or tokens
+env
+.env
+*.jwt
+failures/

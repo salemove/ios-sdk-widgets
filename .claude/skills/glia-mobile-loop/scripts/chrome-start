@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Starts the operator Chrome (dedicated profile, CDP enabled) on GliaHub, once.
+#
+# Usage: chrome-start [--url <gliahub-url>]
+#
+# Command (plan section 5): Google Chrome --remote-debugging-port=<port from GLIA_HARNESS_CDP_URL>
+#   --user-data-dir="$HOME/.glia-mobile-loop/chrome-profile" <url>
+# URL: --url, else GLIA_HARNESS_HUB_URL, else https://app.beta.glia.com/
+# Does not start a second instance: if the CDP port already answers it reports that and
+# exits 0. The owner logs into GliaHub once in this profile; the login persists.
+# Exit: 0 running (started or already up), 1 harness profile already open without CDP,
+#       2 usage, 3 Chrome or GLIA_HARNESS_CDP_URL missing / port taken by something else,
+#       4 Chrome did not open the CDP port in time.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --url) url="${2:-}"; shift 2 || usage ;;
+    -h|--help) usage ;;
+    *) usage ;;
+  esac
+done
+
+load_env
+require_vars GLIA_HARNESS_CDP_URL
+url="${url:-${GLIA_HARNESS_HUB_URL:-https://app.beta.glia.com/}}"
+[[ "$GLIA_HARNESS_CDP_URL" =~ ^https?://([^/:]+):([0-9]+)/?$ ]] || die 3 "GLIA_HARNESS_CDP_URL must look like http://127.0.0.1:9222"
+port="${BASH_REMATCH[2]}"
+cdp="${GLIA_HARNESS_CDP_URL%/}"
+
+chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+profile="$HARNESS_HOME/chrome-profile"
+[[ -x "$chrome" ]] || die 3 "Google Chrome not found at $chrome"
+
+browser_version() { curl -s --max-time 2 "$cdp/json/version" | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("Browser",""))' 2>/dev/null; }
+
+version="$(browser_version)"
+if [[ -n "$version" ]]; then
+  say "already running ($version) on port $port; not starting a second instance"
+  exit 0
+fi
+if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+  die 3 "port $port is in use by something that is not Chrome DevTools"
+fi
+if pgrep -f -- "--user-data-dir=$profile" >/dev/null 2>&1; then
+  die 1 "Chrome is already open with the harness profile but without the debugging port; quit that window and rerun"
+fi
+
+mkdir -p "$profile"
+nohup "$chrome" \
+  --remote-debugging-port="$port" \
+  --user-data-dir="$profile" \
+  --no-first-run --no-default-browser-check \
+  --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
+  --disable-background-timer-throttling \
+  "$url" >/dev/null 2>&1 &
+disown || true
+
+for _ in $(seq 1 30); do
+  sleep 0.5
+  version="$(browser_version)"
+  if [[ -n "$version" ]]; then
+    say "OK started $version, CDP on port $port, profile $profile"
+    say "if GliaHub shows a login page, the owner must log in once in this window"
+    exit 0
+  fi
+done
+die 4 "Chrome started but CDP did not answer on port $port within 15s"

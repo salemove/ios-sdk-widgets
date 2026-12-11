@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!--
+  Mock GliaHub used by test/run.sh. Its markup mirrors the best-guess
+  selectors in ../selectors.mjs (NOT the real GliaHub markup). When a selector
+  is calibrated against the live page, update this mock to match.
+  State comes from test/mock-server.mjs (polled from /__state).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Glia Hub (mock)</title>
+  <style>
+    body { font-family: sans-serif; margin: 0; }
+    header { display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: #eee; }
+    main { padding: 1rem; }
+    [hidden] { display: none !important; }
+    #log { border: 1px solid #ccc; min-height: 4rem; padding: .5rem; margin: .5rem 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="Main navigation"><a href="#/">Engagements</a></nav>
+    <button id="availability" role="switch" aria-label="Availability" aria-checked="false" hidden>Unavailable</button>
+  </header>
+  <main>
+    <div id="incoming" role="alertdialog" aria-label="Incoming engagement request" hidden>
+      <p>Incoming <span id="incoming-kind">chat</span> engagement request</p>
+      <button id="accept">Accept</button>
+      <button id="decline">Decline</button>
+    </div>
+
+    <section id="engagement" hidden>
+      <button id="end">End engagement</button>
+      <div id="log" role="log" aria-label="Chat transcript"></div>
+      <textarea id="composer" aria-label="Message" placeholder="Type a message..."></textarea>
+      <button id="send">Send</button>
+      <div id="call" hidden><button>Mute</button><button>Camera</button></div>
+    </section>
+    <p id="ended" hidden>Engagement ended</p>
+
+    <dialog id="confirm" aria-label="End engagement?">
+      <p>End engagement?</p>
+      <button id="confirm-end">End</button>
+      <button id="confirm-cancel">Cancel</button>
+    </dialog>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const op = (payload) =>
+      fetch('/__op', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }).then(poll);
+    let renderedMessages = 0;
+
+    function render(s) {
+      if (!s.loggedIn) { location.href = '/login'; return; }
+      window.__renderedSeq = s.seq; // lets test/control.mjs wait for a state change to be rendered
+      $('availability').hidden = s.broken;
+      $('availability').setAttribute('aria-checked', String(s.available));
+      $('availability').textContent = s.available ? 'Available' : 'Unavailable';
+
+      $('incoming').hidden = s.broken || !s.incoming;
+      if (s.incoming) $('incoming-kind').textContent = s.incoming;
+
+      const e = s.engagement;
+      const active = !s.broken && e && !e.ended;
+      $('engagement').hidden = s.broken || !e;
+      $('end').hidden = !active;
+      $('composer').hidden = !active;
+      $('send').hidden = !active;
+      $('call').hidden = !(active && e.media !== 'chat');
+      $('ended').hidden = !(e && e.ended);
+      if (!e) { $('log').textContent = ''; renderedMessages = 0; return; }
+      for (; renderedMessages < e.messages.length; renderedMessages++) {
+        const m = e.messages[renderedMessages];
+        const div = document.createElement('div');
+        div.className = `msg msg-${m.from}`;
+        div.textContent = m.text;
+        $('log').appendChild(div);
+      }
+    }
+
+    function poll() {
+      return fetch('/__state').then((r) => r.json()).then(render).catch(() => {});
+    }
+
+    $('availability').onclick = () => op({ action: 'available', value: $('availability').getAttribute('aria-checked') !== 'true' });
+    $('accept').onclick = () => op({ action: 'accept' });
+    $('send').onclick = () => {
+      const text = $('composer').value;
+      $('composer').value = '';
+      op({ action: 'send', text });
+    };
+    $('end').onclick = () => $('confirm').showModal();
+    $('confirm-cancel').onclick = () => $('confirm').close();
+    $('confirm-end').onclick = () => { $('confirm').close(); op({ action: 'end' }); };
+
+    poll();
+    setInterval(poll, 200);
+  </script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# video-connected: verified live on beta 2026-12-10 (owner's decision after one clean pass).
+# Visitor starts a video call, operator accepts, the call reaches "connected", operator ends.
+# Needs camera + microphone allowed for the harness Chrome. Only state + UI are checked; for a
+# visitor picture run with the fake camera (scripts/README.md -> Fake camera).
+title: Video call reaches connected; the operator ends it
+status: verified
+
+visitor: start video
+visitor: tap alert positive if shown within 8s
+expect: state queued
+operator: accept video within 60s
+expect: state engaged_video within 45s
+expect: screen call
+expect: call connected within 45s
+expect: visitor preview visible
+operator: end
+expect: state ended

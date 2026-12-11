@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+# Tokens and API list-price cost of one glia-mobile-loop run, read from Claude Code's session logs.
+#
+# Usage: run-cost <TICKET> [--since ISO] [--until ISO] [--session ID]... [--quiet]   write the report
+#        run-cost <TICKET> --touch            record the run's start, or a resume in a new session
+#        run-cost <TICKET> --mark <label>     record "a phase starts now" by hand
+#
+# Tracking needs no cooperation from the model: every harness script calls --touch when it starts
+# (lib.sh `setup_run`, scenario-run) and refreshes the report when it ends. --touch writes the first
+# line of runs/<TICKET>/cost-marks ("ISO-time<TAB>session<TAB>label") and adds a "resume" line when
+# the session id changed. Phases are the marks plus one per runs/<TICKET>/attempt-<n>/ folder, taken
+# from the folder's creation time. The report covers every model call of the marked sessions
+# (orchestrator + its subagents) from the first mark (or --since) to now (or --until) and is written
+# to runs/<TICKET>/cost.md and cost.json. Session: CLAUDE_CODE_SESSION_ID, or --session.
+# Prices: scripts/prices.json. Runs named _adhoc or HARNESS-* are not tracked.
+# Dollars are what the same tokens cost at API list prices; on a subscription nothing is billed per token.
+# Exit: 0 report written / mark recorded, 1 nothing to report (no marks, no session, no calls), 2 usage.
+
+import datetime
+import glob
+import json
+import os
+import sys
+
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+SKILL = os.path.dirname(SCRIPTS)
+PROJECTS = os.path.expanduser("~/.claude/projects")
+FIELDS = ("input", "output", "cache_read", "cache_write_5m", "cache_write_1h")
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+QUIET = False
+
+
+def die(code, text):
+    if not QUIET:
+        print("run-cost: %s" % text, file=sys.stderr)
+    sys.exit(code)
+
+
+def to_iso(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def read_marks(marks_file):
+    marks = []
+    if os.path.exists(marks_file):
+        with open(marks_file) as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t", 2)
+                if len(parts) == 3:
+                    marks.append(parts)
+    return marks
+
+
+def attempt_marks(run_dir):
+    """One phase per attempt folder, from the time the folder was created."""
+    found = []
+    for path in glob.glob(os.path.join(run_dir, "attempt-*")):
+        if os.path.isdir(path):
+            info = os.stat(path)
+            found.append((to_iso(getattr(info, "st_birthtime", info.st_mtime)), os.path.basename(path)))
+    return sorted(found)
+
+
+def session_files(session):
+    """(path, who) for the orchestrator log and each subagent log of one session."""
+    found = []
+    for main in glob.glob(os.path.join(PROJECTS, "*", session + ".jsonl")):
+        found.append((main, "orchestrator"))
+        for sub in sorted(glob.glob(os.path.join(main[:-len(".jsonl")], "subagents", "agent-*.jsonl"))):
+            who = "subagent"
+            try:
+                with open(sub[:-len(".jsonl")] + ".meta.json") as f:
+                    who = "subagent: %s" % (json.load(f).get("description") or "unnamed")
+            except (OSError, ValueError):
+                pass
+            found.append((sub, who))
+    return found
+
+
+def read_calls(path):
+    """One record per model call: {time, model, tokens}. A call is logged once per content block."""
+    calls = {}
+    with open(path, errors="replace") as f:
+        for line in f:
+            if '"usage"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            message = entry.get("message") or {}
+            usage = message.get("usage")
+            model = message.get("model")
+            if entry.get("type") != "assistant" or not usage or not model or model.startswith("<"):
+                continue
+            written = usage.get("cache_creation") or {}
+            one_hour = written.get("ephemeral_1h_input_tokens") or 0
+            tokens = {
+                "input": usage.get("input_tokens") or 0,
+                "output": usage.get("output_tokens") or 0,
+                "cache_read": usage.get("cache_read_input_tokens") or 0,
+                "cache_write_1h": one_hour,
+                "cache_write_5m": max((usage.get("cache_creation_input_tokens") or 0) - one_hour, 0),
+            }
+            key = message.get("id") or entry.get("uuid")
+            seen = calls.get(key)
+            if seen:
+                for field in FIELDS:
+                    seen["tokens"][field] = max(seen["tokens"][field], tokens[field])
+            else:
+                calls[key] = {"time": entry.get("timestamp") or "", "model": model, "tokens": tokens}
+    return list(calls.values())
+
+
+def dollars(model, tokens, prices):
+    price = prices.get(model)
+    if not price:
+        return None
+    return sum(tokens[field] * price[field] for field in FIELDS) / 1e6
+
+
+def add(total, tokens, cost):
+    total["calls"] += 1
+    for field in FIELDS:
+        total[field] += tokens[field]
+    if cost is None:
+        total["unpriced"] += 1
+    else:
+        total["usd"] += cost
+
+
+def empty():
+    total = {field: 0 for field in FIELDS}
+    total.update(calls=0, usd=0.0, unpriced=0)
+    return total
+
+
+def short(count):
+    if count >= 1e6:
+        return "%.2fM" % (count / 1e6)
+    if count >= 1e3:
+        return "%.1fk" % (count / 1e3)
+    return str(count)
+
+
+def row(name, total):
+    usd = "$%.2f" % total["usd"] + (" + unpriced" if total["unpriced"] else "")
+    return "| %s | %d | %s | %s | %s | %s | %s |" % (
+        name, total["calls"], short(total["input"]), short(total["output"]), short(total["cache_read"]),
+        short(total["cache_write_5m"] + total["cache_write_1h"]), usd)
+
+
+def main(argv):
+    global QUIET
+    ticket, mark, since, until, sessions, touch = None, None, None, None, [], False
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg == "--quiet":
+            QUIET = True
+        elif arg == "--touch":
+            touch = QUIET = True
+        elif arg in ("--mark", "--since", "--until", "--session"):
+            if not args:
+                die(2, "%s needs a value" % arg)
+            value = args.pop(0)
+            if arg == "--mark":
+                mark = value
+            elif arg == "--since":
+                since = value
+            elif arg == "--until":
+                until = value
+            else:
+                sessions.append(value)
+        elif arg.startswith("-") or ticket:
+            die(2, "usage: run-cost <TICKET> [--touch | --mark <label>] [--since ISO] [--until ISO] [--session ID] [--quiet]")
+        else:
+            ticket = arg
+    if not ticket:
+        die(2, "usage: run-cost <TICKET> [--mark <label>] [--since ISO] [--until ISO] [--session ID]")
+
+    run_dir = os.path.join(SKILL, "runs", ticket)
+    marks_file = os.path.join(run_dir, "cost-marks")
+    current = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if ticket == "_adhoc" or ticket.startswith("HARNESS-"):
+        die(1, "runs named %s are not tracked" % ticket)
+
+    if touch:
+        if not current:
+            return 1
+        marks = read_marks(marks_file)
+        if marks and current in {m[1] for m in marks}:
+            return 0
+        os.makedirs(run_dir, exist_ok=True)
+        with open(marks_file, "a") as f:
+            f.write("%s\t%s\t%s\n" % (now_iso(), current, "resume" if marks else "start"))
+        return 0
+
+    if mark is not None:
+        session = sessions[0] if sessions else current
+        if not session:
+            die(1, "no session id (CLAUDE_CODE_SESSION_ID is not set; pass --session)")
+        os.makedirs(run_dir, exist_ok=True)
+        with open(marks_file, "a") as f:
+            f.write("%s\t%s\t%s\n" % (now_iso(), session, mark.replace("\t", " ").replace("\n", " ")))
+        print("run-cost: marked '%s' for %s" % (mark, ticket))
+        return 0
+
+    marks = read_marks(marks_file)
+    if not sessions:
+        sessions = sorted({m[1] for m in marks}) or ([current] if current else [])
+    start = since or (marks[0][0] if marks else None)
+    if start and not since and os.path.isdir(run_dir):
+        # The run folder exists from the first step, before any script that marks the start.
+        info = os.stat(run_dir)
+        born = to_iso(getattr(info, "st_birthtime", info.st_mtime))
+        if born < start:
+            start = born
+    if not start:
+        die(1, "no start: run `run-cost %s --mark start` at the beginning of a run, or pass --since" % ticket)
+    if not sessions:
+        die(1, "no session id (CLAUDE_CODE_SESSION_ID is not set; pass --session)")
+    end = until or now_iso()
+    phases = sorted([(m[0], m[2]) for m in marks] + attempt_marks(run_dir))
+    phases = [p for p in phases if start <= p[0] <= end] or [(start, "run")]
+    if phases[0][0] > start:
+        phases.insert(0, (start, "before the first script"))
+
+    with open(os.path.join(SCRIPTS, "prices.json")) as f:
+        prices = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+
+    by_phase, by_who, by_model, grand = {}, {}, {}, empty()
+    for session in sessions:
+        for path, who in session_files(session):
+            for call in read_calls(path):
+                if not (start <= call["time"] <= end):
+                    continue
+                phase = [label for time, label in phases if time <= call["time"]][-1]
+                cost = dollars(call["model"], call["tokens"], prices)
+                for table, key in ((by_phase, phase), (by_who, who), (by_model, call["model"])):
+                    add(table.setdefault(key, empty()), call["tokens"], cost)
+                add(grand, call["tokens"], cost)
+    if not grand["calls"]:
+        die(1, "no model calls found for %s between %s and %s" % (", ".join(sessions), start, end))
+
+    header = ["| %s | Model calls | Input | Output | Cache reads | Cache writes | Cost |",
+              "|---|---|---|---|---|---|---|"]
+    lines = ["# Cost of run %s" % ticket, "",
+             "From %s to %s. Sessions: %s." % (start, end, ", ".join(sessions)),
+             "Cost is the API list price of these tokens (scripts/prices.json); a subscription is not billed per token.",
+             "", "**Total: %s tokens out, $%.2f%s**" % (
+                 short(grand["output"]), grand["usd"],
+                 " (some models have no price: tokens only)" if grand["unpriced"] else ""), ""]
+    for title, table, ordered in (("Phase", by_phase, [label for _, label in phases]),
+                                  ("Who", by_who, sorted(by_who, key=lambda k: -by_who[k]["usd"])),
+                                  ("Model", by_model, sorted(by_model))):
+        lines += [header[0] % title, header[1]]
+        done = set()
+        for key in ordered:
+            if key in table and key not in done:
+                lines.append(row(key, table[key]))
+                done.add(key)
+        lines += [row("**Total**", grand), ""]
+    os.makedirs(run_dir, exist_ok=True)
+    with open(os.path.join(run_dir, "cost.md"), "w") as f:
+        f.write("\n".join(lines))
+    with open(os.path.join(run_dir, "cost.json"), "w") as f:
+        json.dump({"ticket": ticket, "from": start, "to": end, "sessions": sessions, "total": grand,
+                   "by_phase": by_phase, "by_who": by_who, "by_model": by_model}, f, indent=2)
+    if not QUIET:
+        print("run-cost: %s: %d model calls, %s tokens out, $%.2f%s" % (
+            ticket, grand["calls"], short(grand["output"]), grand["usd"], " + unpriced" if grand["unpriced"] else ""))
+        print("run-cost: report: %s" % os.path.join(run_dir, "cost.md"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

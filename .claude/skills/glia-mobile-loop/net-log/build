@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Builds the network log dylib for the iOS simulator and prints its path.
+#
+# Usage: net-log/build
+#
+# Output: $GLIA_HARNESS_HOME/net-log/libHarnessNetLog.dylib (default ~/.glia-mobile-loop), rebuilt
+# only when the source is newer. Exit: 0 built or up to date, 4 compiler failure.
+
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+out_dir="${GLIA_HARNESS_HOME:-$HOME/.glia-mobile-loop}/net-log"
+src="$here/HarnessNetLog.m"
+out="$out_dir/libHarnessNetLog.dylib"
+
+if [[ ! -f "$out" || "$src" -nt "$out" ]]; then
+  mkdir -p "$out_dir"
+  if ! xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -arch arm64 -arch x86_64 \
+      -mios-simulator-version-min=15.1 -framework Foundation \
+      -o "$out" "$src" >&2; then
+    echo "FAILED network log build" >&2
+    exit 4
+  fi
+fi
+printf '%s\n' "$out"

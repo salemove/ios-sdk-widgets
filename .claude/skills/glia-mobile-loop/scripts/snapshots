@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Runs the SnapshotTests scheme and REPORTS pass/fail counts. Not a blocking gate.
+#
+# Usage: snapshots <worktree> [--run <TICKET>] [--only <SnapshotTests/Class[/testMethod]>]... [--setup-only]
+#
+# Reference images: SnapshotTests/__Snapshots__ is a separate repo (ios-widgets-snapshots,
+# PNGs in Git LFS), git-ignored here. Instead of `make clone-snapshots` per worktree, the
+# script keeps one bare clone in ~/.glia-mobile-loop/snapshots-cache and checks it out into
+# the worktree as a detached git worktree. Branch choice mirrors CI's checkout.sh: the
+# widgets branch name if it exists in the snapshots repo, else the base branch, else master.
+# On first use the cache borrows LFS objects from the owner's existing snapshots clone,
+# if there is one (read-only copy), to avoid a large download.
+# Failure diffs: runs/<TICKET>/snapshot-artifacts (SNAPSHOT_ARTIFACTS for the test runner).
+# Exit: 0 report produced (even with failing snapshots), 3 reference images unavailable,
+#       4 tests could not run (build/simulator failure). Never 1.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+SNAPSHOTS_REMOTE="git@github.com:salemove/ios-widgets-snapshots.git"
+CACHE="$HARNESS_HOME/snapshots-cache"
+
+wt="" run="" only=() setup_only=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --run) run="${2:-}"; shift 2 || usage ;;
+    --only) [[ "${2:-}" == SnapshotTests/* ]] || usage; only+=("-only-testing:$2"); shift 2 ;;
+    --setup-only) setup_only=1; shift ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) [[ -z "$wt" ]] || usage; wt="$1"; shift ;;
+  esac
+done
+wt="$(resolve_widgets_worktree "$wt")" || exit $?
+setup_run "$wt" "$run"
+log="$(new_log snapshots)"
+snap_dir="$wt/SnapshotTests/__Snapshots__"
+
+ensure_cache() {
+  if [[ ! -d "$CACHE/objects" ]]; then
+    say "creating snapshots cache (one-time)"
+    GIT_LFS_SKIP_SMUDGE=1 git clone --quiet --bare "$SNAPSHOTS_REMOTE" "$CACHE" >>"$log" 2>&1 \
+      || { rm -rf "$CACHE"; return 1; }
+    git -C "$CACHE" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+    # Borrow LFS objects from the owner's clone, if present (copy-on-write, read-only source).
+    local owner_main owner_lfs
+    owner_main="$(git -C "$wt" worktree list --porcelain | sed -n '1s/^worktree //p')"
+    owner_lfs="$owner_main/SnapshotTests/__Snapshots__/.git/lfs/objects"
+    if [[ -d "$owner_lfs" ]]; then
+      mkdir -p "$CACHE/lfs"
+      cp -Rc "$owner_lfs" "$CACHE/lfs/" 2>>"$log" || cp -R "$owner_lfs" "$CACHE/lfs/" 2>>"$log" || true
+    fi
+  fi
+  GIT_LFS_SKIP_SMUDGE=1 git -C "$CACHE" fetch --quiet --prune origin >>"$log" 2>&1
+}
+
+pick_ref() {
+  local branch base candidate
+  branch="$(git -C "$wt" symbolic-ref --short -q HEAD || true)"
+  base="$(sed -n 's/^BASE=origin\///p' "$HARNESS_WORKTREES/$TICKET/meta" 2>/dev/null)"
+  for candidate in "$branch" "${base:-development}" master; do
+    [[ -n "$candidate" ]] || continue
+    if git -C "$CACHE" rev-parse --verify --quiet "refs/remotes/origin/$candidate" >/dev/null; then
+      printf '%s\n' "$candidate"; return 0
+    fi
+  done
+  return 1
+}
+
+if [[ ! -e "$snap_dir/.git" ]]; then
+  command -v git-lfs >/dev/null || die 3 "git-lfs is not installed (brew install git-lfs)"
+  ensure_cache || die 3 "cannot clone $SNAPSHOTS_REMOTE (log: $log)"
+  ref="$(pick_ref)" || die 3 "no usable branch in the snapshots repo"
+  rm -rf "$snap_dir"
+  git -C "$CACHE" worktree add --quiet --detach "$snap_dir" "origin/$ref" >>"$log" 2>&1 \
+    || die 3 "cannot check out reference images (log: $log)"
+  git -C "$snap_dir" lfs pull >>"$log" 2>&1 || die 3 "git lfs pull failed (log: $log)"
+  say "reference images: snapshots repo origin/$ref"
+fi
+pointer_count="$(grep -rlI --include='*.png' '^version https://git-lfs' "$snap_dir" 2>/dev/null | wc -l | tr -d ' ')"
+[[ "$pointer_count" -eq 0 ]] || die 3 "$pointer_count reference images are LFS pointers, not PNGs (run: git -C $snap_dir lfs pull)"
+[[ $setup_only -eq 1 ]] && { say "OK reference images ready at $snap_dir"; exit 0; }
+
+udid="$(harness_sim_udid)" || exit $?
+artifacts="$RUN_DIR/snapshot-artifacts"
+rm -rf "$artifacts"; mkdir -p "$artifacts" "$RUN_DIR/xcresult"
+bundle="$RUN_DIR/xcresult/snapshots-$(now_stamp).xcresult"
+
+start=$SECONDS
+TEST_RUNNER_SNAPSHOT_ARTIFACTS="$artifacts" xcodebuild test \
+  -workspace "$wt/GliaWidgets.xcworkspace" \
+  -scheme SnapshotTests \
+  -configuration Debug \
+  -destination "$(sim_destination "$udid")" \
+  -derivedDataPath "$DERIVED_DATA" \
+  -resultBundlePath "$bundle" \
+  "${XCODEBUILD_COMMON_FLAGS[@]}" \
+  "${only[@]+"${only[@]}"}" \
+  >>"$log" 2>&1
+elapsed=$((SECONDS - start))
+
+summary=""
+[[ -d "$bundle" ]] && summary="$(xcresult_summary "$bundle" 2>/dev/null || true)"
+counts="$(printf '%s\n' "$summary" | awk '/^counts /{print $2, $3, $4, $5}')"
+if [[ -z "$counts" ]]; then
+  say "could not run snapshot tests (${elapsed}s)"
+  first_errors "$log" 5 | sed "s|$wt/||g"
+  say "log: $log"
+  exit 4
+fi
+read -r total passed failed skipped <<< "$counts"
+say "REPORT $passed passed, $failed failed, $skipped skipped of $total (${elapsed}s) — not blocking"
+if [[ "$failed" -gt 0 ]]; then
+  printf '%s\n' "$summary" | sed -n 's/^fail \([^|]*\)|.*/  \1/p' | head -n 10
+  [[ "$failed" -gt 10 ]] && echo "  ... and $((failed - 10)) more"
+  say "diffs: $artifacts"
+fi
+say "result: $bundle"
+exit 0

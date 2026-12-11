@@ -1,0 +1,5 @@
+{
+  "_note": "USD per million tokens, API list prices. Checked 2026-12-10 against the Claude API model reference. Update when prices change; a model missing here is reported with tokens only.",
+  "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_read": 0.20, "cache_write_5m": 10.0, "cache_write_1h": 16.0},
+  "claude-opus-5-5":  {"input": 4.0, "output": 20.0, "cache_read": 0.20, "cache_write_5m": 5.0,  "cache_write_1h": 8.0}
+}

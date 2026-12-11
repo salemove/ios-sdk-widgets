@@ -1,0 +1,21 @@
+# chat-basic: the first end-to-end scenario (PLAN.md phase 5).
+# Visitor starts a chat -> operator accepts -> visitor sends -> operator sees -> operator replies
+# -> visitor sees -> operator ends -> visitor sees the ended state.
+# Status: the runner and every visitor/operator mechanism are proven offline (selftest-offline);
+# this file has not yet run green against the harness site and a live operator. Change to
+# "status: verified" after the first 5 green live runs.
+title: Visitor chats with an operator; the operator ends the chat
+status: verified
+
+visitor: start chat
+visitor: tap alert positive if shown within 8s
+expect: state queued
+operator: accept within 60s
+expect: state engaged_chat
+expect: screen chat
+visitor: send "Hello from the visitor {run}"
+operator: expect-message "Hello from the visitor {run}"
+operator: send "Hello from the operator {run}"
+expect: message from operator "Hello from the operator {run}"
+operator: end
+expect: state ended

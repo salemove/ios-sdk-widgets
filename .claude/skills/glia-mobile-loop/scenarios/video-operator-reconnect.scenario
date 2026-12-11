@@ -1,0 +1,22 @@
+# video-operator-reconnect: verified live on beta 2026-12-10. Written for MOB-5720: fails at step 10
+# on the unfixed code, passes with the fix (development + Core 4.1.0).
+# The operator reloads GliaHub during a two-way video call; the visitor's own video must stay on.
+# Needs camera + microphone allowed for the harness Chrome. The assertion is the video button
+# state; with the fake camera (scripts/README.md -> Fake camera) the screenshots also show the picture.
+title: Visitor video stays on after the operator reconnects
+status: verified
+
+visitor: start video
+visitor: tap alert positive if shown within 8s
+expect: state queued
+operator: accept video within 60s
+expect: state engaged_video within 45s
+expect: call connected within 45s
+expect: visitor video on
+expect: visitor preview visible
+operator: reconnect within 60s
+expect: call connected within 45s
+expect: visitor video stays on within 20s
+expect: visitor preview stays visible within 10s
+operator: end
+expect: state ended

@@ -1,0 +1,19 @@
+{
+  "name": "glia-harness-operator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Operator-side commands for the glia-mobile-loop harness: drives GliaHub in the owner's Chrome over CDP.",
+  "type": "module",
+  "bin": {
+    "glia-operator": "./cli.mjs"
+  },
+  "scripts": {
+    "test": "sh test/run.sh"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

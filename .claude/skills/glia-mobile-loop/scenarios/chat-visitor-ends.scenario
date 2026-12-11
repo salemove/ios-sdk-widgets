@@ -1,0 +1,18 @@
+# chat-visitor-ends: DRAFT, UNVERIFIED (phase 7). Never run against a live operator.
+# The visitor ends the chat from the chat header (End -> confirm); the operator sees it ended.
+# Open points: `operator: expect-engagement-ended` uses UNVERIFIED selectors; a survey may follow
+# on the visitor side (dismissed if shown).
+title: Visitor ends the chat from the UI
+status: unverified
+
+visitor: start chat
+visitor: tap alert positive if shown within 8s
+expect: state queued
+operator: accept within 60s
+expect: state engaged_chat
+visitor: send "Visitor will end {run}"
+operator: expect-message "Visitor will end {run}"
+visitor: end engagement from ui
+expect: state ended
+operator: expect-engagement-ended
+visitor: dismiss survey if shown

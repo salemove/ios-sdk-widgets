@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Boots the harness simulator and installs + launches a fresh GliaTestApp configured for the harness site.
+#
+# Usage: sim-prepare <worktree> [--run <TICKET>] [--app <path.app>] [--no-launch] [--show] [--no-fake-camera]
+#
+# Simulator: "Harness iPhone 17" (iPhone 17, latest installed iOS), created when missing. The owner's
+# own simulators are never used.
+# Steps: boot, uninstall com.glia.GliaTestApp, install the app built by `build`, grant
+# microphone + camera, launch with SIMCTL_CHILD_CONFIGURATION_URL (glia://configure?site_id&env&queue_id)
+# and SIMCTL_CHILD_SET_ANIMATION_ENABLED=false. The configuration URL is never printed.
+# Needs GLIA_HARNESS_ENV, GLIA_HARNESS_SITE_ID, GLIA_HARNESS_QUEUE_ID.
+# The fake camera (fake-camera/HarnessFakeCamera.m) is injected into the app at every launch, so the
+# visitor's video has a generated picture; it does nothing until a video call starts. Nothing in the
+# app or the SDKs is changed. --no-fake-camera (or GLIA_HARNESS_FAKE_CAMERA=0) launches without it.
+# --show opens Simulator.app on this device. The UDID is printed and saved to
+# runs/<TICKET>/simulator-udid (and SIM_UDID in runs/<TICKET>/harness.env).
+# Exit: 0 app running, 1 missing variable / app died right after launch, 2 usage,
+#       3 app not built, 4 simulator failure (create, boot, install, launch).
+
+source "$(dirname "$0")/lib.sh"
+SKILL_DIR_FAKE_CAMERA="$(cd "$(dirname "$0")/../fake-camera" && pwd)"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+wt="" run="" app="" launch=1 show=0 fake_camera="${GLIA_HARNESS_FAKE_CAMERA:-1}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --run) run="${2:-}"; shift 2 || usage ;;
+    --app) app="${2:-}"; shift 2 || usage ;;
+    --no-launch) launch=0; shift ;;
+    --show) show=1; shift ;;
+    --fake-camera) fake_camera=1; shift ;;
+    --no-fake-camera) fake_camera=0; shift ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) [[ -z "$wt" ]] || usage; wt="$1"; shift ;;
+  esac
+done
+wt="$(resolve_widgets_worktree "$wt")" || exit $?
+setup_run "$wt" "$run"
+
+if [[ $launch -eq 1 ]]; then
+  load_env
+  require_vars GLIA_HARNESS_ENV GLIA_HARNESS_SITE_ID GLIA_HARNESS_QUEUE_ID
+fi
+
+app="${app:-$(app_product_path)}"
+[[ -d "$app" ]] || die 3 "app not found at $app (run scripts/build first)"
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" 2>/dev/null)"
+[[ "$bundle_id" == "$TEST_APP_BUNDLE_ID" ]] || die 3 "$app is not $TEST_APP_BUNDLE_ID"
+
+log="$(new_log sim-prepare)"
+udid="$(harness_sim_udid)" || exit $?
+printf '%s\n' "$udid" > "$RUN_DIR/simulator-udid"
+record_run_value SIM_UDID "$udid"
+
+state="$(xcrun simctl list devices | grep -F "($udid)" | sed -E 's/.*\(([A-Za-z]+)\)[[:space:]]*$/\1/')"
+if [[ "$state" != "Booted" ]]; then
+  xcrun simctl boot "$udid" >>"$log" 2>&1 || die 4 "simulator boot failed (log: $log)"
+fi
+xcrun simctl bootstatus "$udid" >>"$log" 2>&1 || die 4 "simulator did not finish booting (log: $log)"
+[[ $show -eq 1 ]] && open -a Simulator --args -CurrentDeviceUDID "$udid"
+
+xcrun simctl terminate "$udid" "$TEST_APP_BUNDLE_ID" >>"$log" 2>&1 || true
+xcrun simctl uninstall "$udid" "$TEST_APP_BUNDLE_ID" >>"$log" 2>&1 || true
+xcrun simctl install "$udid" "$app" >>"$log" 2>&1 || die 4 "install failed (log: $log)"
+for service in microphone camera; do
+  xcrun simctl privacy "$udid" grant "$service" "$TEST_APP_BUNDLE_ID" >>"$log" 2>&1 \
+    || die 4 "privacy grant $service failed (log: $log)"
+done
+
+if [[ $launch -eq 0 ]]; then
+  say "OK installed, not launched (simulator $HARNESS_SIM_NAME)"
+  say "udid: $udid"
+  exit 0
+fi
+
+urlencode() {
+  local s="$1" encoded="" c i
+  local LC_ALL=C
+  for (( i = 0; i < ${#s}; i++ )); do
+    c="${s:i:1}"
+    case "$c" in
+      [a-zA-Z0-9._~-]) encoded+="$c" ;;
+      *) printf -v c '%%%02X' "'$c"; encoded+="$c" ;;
+    esac
+  done
+  printf '%s' "$encoded"
+}
+
+config_url="glia://configure?site_id=$(urlencode "$GLIA_HARNESS_SITE_ID")&env=$(urlencode "$GLIA_HARNESS_ENV")&queue_id=$(urlencode "$GLIA_HARNESS_QUEUE_ID")"
+
+inject=""
+if [[ "$fake_camera" == "1" ]]; then
+  inject="$("$SKILL_DIR_FAKE_CAMERA/build" 2>>"$log")" || die 4 "fake camera build failed (log: $log)"
+fi
+
+# Diagnostic aid, off by default: GLIA_HARNESS_NET_LOG=1 also injects the network log
+# (net-log/HarnessNetLog.m), which writes one line per HTTP request to the simulator log.
+# Refused for now: the logger re-sends requests itself and made GET /sites/<id> time out (500),
+# so the SDK could not configure. Remove this refusal once the logger only observes.
+if [[ "${GLIA_HARNESS_NET_LOG:-0}" == "1" ]]; then
+  die 3 "GLIA_HARNESS_NET_LOG=1 is refused: the network log breaks SDK configuration until it is reworked. Unset it and rerun."
+fi
+if [[ "${GLIA_HARNESS_NET_LOG:-0}" == "1" ]]; then
+  net_log="$("$(dirname "$SKILL_DIR_FAKE_CAMERA")/net-log/build" 2>>"$log")" || die 4 "network log build failed (log: $log)"
+  inject="${inject:+$inject:}$net_log"
+fi
+
+[[ -n "$inject" ]] && export SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$inject"
+launch_out="$(SIMCTL_CHILD_CONFIGURATION_URL="$config_url" SIMCTL_CHILD_SET_ANIMATION_ENABLED=false \
+  xcrun simctl launch --terminate-running-process "$udid" "$TEST_APP_BUNDLE_ID" 2>&1)"
+unset config_url
+pid="$(printf '%s\n' "$launch_out" | sed -nE "s/^$TEST_APP_BUNDLE_ID: ([0-9]+)$/\1/p")"
+if [[ -z "$pid" ]]; then
+  printf '%s\n' "$launch_out" >>"$log"
+  die 4 "launch failed (log: $log)"
+fi
+
+# A crash during configuration shows up within the first seconds.
+alive=0
+for _ in 1 2 3 4 5 6; do
+  sleep 0.5
+  # grep without -q: it must read to EOF, else launchctl can die of SIGPIPE and pipefail reports a dead app.
+  xcrun simctl spawn "$udid" launchctl list 2>/dev/null | grep -F "UIKitApplication:$TEST_APP_BUNDLE_ID" >/dev/null && alive=1 || { alive=0; break; }
+done
+if [[ $alive -ne 1 ]]; then
+  say "FAILED app exited right after launch (pid $pid); check crash logs in ~/Library/Logs/DiagnosticReports"
+  exit 1
+fi
+
+say "OK $TEST_APP_BUNDLE_ID running (pid $pid) on $HARNESS_SIM_NAME$([[ -n "$inject" ]] && printf ' with fake camera')"
+say "udid: $udid"
+exit 0

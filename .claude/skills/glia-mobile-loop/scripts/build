@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Builds GliaTestApp (and with it GliaWidgets) for the harness simulator.
+#
+# Usage: build <worktree> [--run <TICKET>] [--scheme <name>] [--clean]
+#
+# Derived data: ~/.glia-mobile-loop/dd/<TICKET> (per worktree), so the app lands at
+#   <dd>/Build/Products/Debug-iphonesimulator/GliaTestApp.app
+# Full log: runs/<TICKET>/logs/build-<time>.log
+# Exit: 0 built, 1 compile/link error (first errors printed), 2 usage,
+#       3 precondition, 4 infrastructure (package resolution, xcodebuild crash).
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+wt="" run="" scheme="$TEST_APP_SCHEME" clean=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --run) run="${2:-}"; shift 2 || usage ;;
+    --scheme) scheme="${2:-}"; shift 2 || usage ;;
+    --clean) clean=1; shift ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) [[ -z "$wt" ]] || usage; wt="$1"; shift ;;
+  esac
+done
+wt="$(resolve_widgets_worktree "$wt")" || exit $?
+setup_run "$wt" "$run"
+command -v xcodebuild >/dev/null || die 3 "xcodebuild not found"
+
+udid="$(harness_sim_udid)" || exit $?
+log="$(new_log build)"
+actions=(build)
+[[ $clean -eq 1 ]] && actions=(clean build)
+
+start=$SECONDS
+xcodebuild "${actions[@]}" \
+  -workspace "$wt/GliaWidgets.xcworkspace" \
+  -scheme "$scheme" \
+  -configuration Debug \
+  -destination "$(sim_destination "$udid")" \
+  -derivedDataPath "$DERIVED_DATA" \
+  "${XCODEBUILD_COMMON_FLAGS[@]}" \
+  > "$log" 2>&1
+status=$?
+elapsed=$((SECONDS - start))
+
+if [[ $status -eq 0 ]] && grep -q '\*\* BUILD SUCCEEDED \*\*' "$log"; then
+  warnings="$(grep -cE ': warning: ' "$log" || true)"
+  say "OK ($scheme, ${elapsed}s, $warnings warning lines)"
+  if [[ "$scheme" == "$TEST_APP_SCHEME" ]]; then
+    app="$(app_product_path)"
+    [[ -d "$app" ]] || die 4 "build succeeded but $app is missing"
+    say "app: $app"
+    record_run_value APP_PATH "$app"
+  fi
+  record_run_value WORKTREE "$wt"
+  record_run_value DERIVED_DATA "$DERIVED_DATA"
+  record_run_value SIM_UDID "$udid"
+  say "log: $log"
+  exit 0
+fi
+
+kind="$(classify_failure "$log")"
+say "FAILED ($scheme, ${elapsed}s, $kind)"
+errors="$(first_errors "$log" 8)"
+if [[ -n "$errors" ]]; then
+  printf '%s\n' "$errors" | sed "s|$wt/||g"
+else
+  tail -n 15 "$log"
+fi
+say "log: $log"
+[[ "$kind" == "code" ]] && exit 1
+exit 4
