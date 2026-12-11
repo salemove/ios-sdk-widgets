@@ -212,6 +212,8 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
+        // The launch is deferred until the pending status is resolved.
+        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
         do {
             let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
             try engagementLauncher.startChat()
