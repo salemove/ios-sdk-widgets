@@ -120,7 +120,7 @@ GEM
     faraday-retry (2.4.0)
       faraday (~> 2.0)
     fastimage (2.4.1)
-    fastlane (2.241.2)
+    fastlane (2.242.0)
       CFPropertyList (>= 2.3, < 5.0.0)
       abbrev (~> 0.1)
       addressable (>= 2.9.0, < 3.0.0)
@@ -165,7 +165,7 @@ GEM
       ostruct (>= 0.1.0)
       plist (>= 3.1.0, < 4.0.0)
       rubyzip (>= 3.4.0, < 4.0.0)
-      security (~> 0.3)
+      security (~> 0.4)
       simctl (~> 1.6.3)
       terminal-notifier (>= 3.1.0, < 4.0.0)
       terminal-table (~> 4)
@@ -305,7 +305,7 @@ GEM
     sassc (2.4.0)
       ffi (~> 1.9)
     securerandom (0.4.1)
-    security (0.3.0)
+    security (0.4.0)
     signet (0.21.0)
       addressable (~> 2.8)
       faraday (>= 0.17.5, < 3.a)
@@ -361,7 +361,7 @@ PLATFORMS
 
 DEPENDENCIES
   cocoapods (>= 1.17.0)
-  fastlane (>= 2.241.2)
+  fastlane (>= 2.242.0)
   jazzy (= 0.15.5)
   rdoc (< 8)
 

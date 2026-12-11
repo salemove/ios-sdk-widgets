@@ -7,7 +7,7 @@ public enum StaticValues {
     /// version cannot be changed by integrators, so this ensures that our code will
     /// always have the correct version regardless of what our integrators do with
     /// our plist files.
-    public static let sdkVersion = "3.6.1"
+    public static let sdkVersion = "4.0.0"
 
     /// The version of GliaCoreSDK embedded in GliaWidgets.
     @_spi(GliaTestApp)
