@@ -1,0 +1,164 @@
+# Replaces the Bitrise `development-build` workflow: after every push to
+# development, archives a development-signed GliaTestApp and uploads it to
+# BrowserStack under a fixed custom ID, so test runs always pick up the latest
+# build. Failures show in the Actions tab; nothing is posted to Slack.
+#
+# GliaTestApp signs manually with the "Widgets - GliaTestApp" profile (team
+# XR3G5NDPNH). TEST_APP_PROVISIONING_PROFILE must hold a development profile
+# with that exact name, matching the certificate in
+# TEST_APP_SIGNING_CERTIFICATE_P12.
+name: Development build
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_VERSION: '26.3'
+  WORKSPACE: GliaWidgets.xcworkspace
+  APP_SCHEME: GliaTestApp
+  APP_BUNDLE_ID: com.glia.GliaTestApp
+  PROVISIONING_PROFILE_NAME: Widgets - GliaTestApp
+  TEAM_ID: XR3G5NDPNH
+  BROWSERSTACK_CUSTOM_ID: WidgetsSdkIosTestApp
+  PACKAGES_DIR: ${{ github.workspace }}/.spm
+  DERIVED_DATA_DIR: ${{ github.workspace }}/DerivedData
+  ARCHIVE_PATH: ${{ github.workspace }}/build/GliaTestApp.xcarchive
+  EXPORT_DIR: ${{ github.workspace }}/build/export
+
+jobs:
+  build:
+    name: Archive and upload to BrowserStack
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: development
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Install signing certificate and profile
+        env:
+          CERTIFICATE_P12: ${{ secrets.TEST_APP_SIGNING_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.TEST_APP_SIGNING_CERTIFICATE_PASSWORD }}
+          PROVISIONING_PROFILE: ${{ secrets.TEST_APP_PROVISIONING_PROFILE }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -base64 24)
+          certificate="$RUNNER_TEMP/certificate.p12"
+          profile="$RUNNER_TEMP/profile.mobileprovision"
+
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$certificate"
+          printf '%s' "$PROVISIONING_PROFILE" | base64 --decode > "$profile"
+
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+          rm -f "$certificate"
+
+          profile_name=$(security cms -D -i "$profile" | plutil -extract Name raw -)
+          if [ "$profile_name" != "$PROVISIONING_PROFILE_NAME" ]; then
+            echo "::error::Provisioning profile is named '$profile_name', the project expects '$PROVISIONING_PROFILE_NAME'"
+            exit 1
+          fi
+          uuid=$(security cms -D -i "$profile" | plutil -extract UUID raw -)
+          # Xcode 16+ reads the first location, older tools the second.
+          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+                     "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$profile" "$dir/$uuid.mobileprovision"
+          done
+          rm -f "$profile"
+
+      - name: Cache Swift packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ env.PACKAGES_DIR }}
+          key: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-${{ hashFiles('GliaWidgets.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'WidgetsDependencies/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-
+
+      - name: Resolve Swift packages
+        timeout-minutes: 15
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -workspace "$WORKSPACE" \
+            -scheme "$APP_SCHEME" \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -scmProvider system
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace "$WORKSPACE" \
+            -scheme "$APP_SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -derivedDataPath "$DERIVED_DATA_DIR" \
+            -skipPackageUpdates \
+            | xcbeautify --renderer github-actions
+
+      - name: Export IPA
+        run: |
+          set -o pipefail
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string debugging "$options"
+          plutil -insert signingStyle -string manual "$options"
+          plutil -insert teamID -string "$TEAM_ID" "$options"
+          plutil -insert provisioningProfiles -dictionary "$options"
+          plutil -insert "provisioningProfiles.${APP_BUNDLE_ID//./\\.}" -string "$PROVISIONING_PROFILE_NAME" "$options"
+
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$EXPORT_DIR" \
+            -exportOptionsPlist "$options" \
+            | xcbeautify --renderer github-actions
+          ls "$EXPORT_DIR"/*.ipa
+
+      - name: Upload to BrowserStack
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: |
+          ipa=$(find "$EXPORT_DIR" -maxdepth 1 -name '*.ipa' | head -n 1)
+          response=$(curl --fail-with-body --silent --show-error \
+            --user "$BROWSERSTACK_USERNAME:$BROWSERSTACK_ACCESS_KEY" \
+            --form "file=@$ipa" \
+            --form-string "custom_id=$BROWSERSTACK_CUSTOM_ID" \
+            https://api-cloud.browserstack.com/app-automate/upload)
+          echo "$response"
+          echo "BrowserStack app: \`$(printf '%s' "$response" | plutil -extract app_url raw - 2> /dev/null || echo unknown)\` (custom ID \`$BROWSERSTACK_CUSTOM_ID\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: GliaTestApp-${{ github.sha }}
+          path: ${{ env.EXPORT_DIR }}/*.ipa
+          retention-days: 14
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+          rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision \
+                "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision

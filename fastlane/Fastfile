@@ -27,13 +27,15 @@ platform :ios do
     message = "Increment project version to #{new_version}"
 
     sh "cd .. && scripts/commit_unstaged_changes.sh '#{branch_name}' '#{message}'"
-    create_pull_request(
+    pull_request_url = create_pull_request(
       repo: 'salemove/ios-sdk-widgets',
       title: message,
       head: branch_name,
       base: 'development',
-      team_reviewers: ["tm-mobile-ios"]
+      team_reviewers: ["tm-mobile"]
     )
+    # create_pull_request only logs a GitHub error and returns nil.
+    UI.user_error!("Pull request for #{branch_name} was not created") if pull_request_url.nil?
   end
 
   desc "Increments versions in the Xcode project and StaticValues.swift "\
@@ -86,7 +88,7 @@ platform :ios do
   end
 
   desc "Creates a pull request in the repository with whatever changes have been made. "\
-    "Used in tandem with Bitrise to update dependencies."
+    "Used by the update-dependencies workflow."
   lane :create_pr_for_dependencies_update do |options|
     sh "git fetch"
     sh "git checkout development"
@@ -99,13 +101,15 @@ platform :ios do
     message = "Update dependencies declared in `Package.swift`"
 
     sh "cd .. && scripts/commit_unstaged_changes.sh '#{branch_name}' '#{message}'"
-    create_pull_request(
+    pull_request_url = create_pull_request(
       repo: 'salemove/ios-sdk-widgets',
       title: message,
       head: branch_name,
       base: 'development',
-      team_reviewers: ["tm-mobile-ios"]
+      team_reviewers: ["tm-mobile"]
     )
+    # create_pull_request only logs a GitHub error and returns nil.
+    UI.user_error!("Pull request for #{branch_name} was not created") if pull_request_url.nil?
   end
 
   desc "Points Package.swift and the project's WidgetsDependencies package at a Core SDK release, "\

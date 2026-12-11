@@ -1,0 +1,182 @@
+# Replaces the Bitrise `pull-request` workflow.
+#
+# The test app is built unsigned, so this workflow holds no signing material.
+# Snapshot reference images are recorded on iPhone 16, iOS 18.6. macos-15 is
+# the only hosted image that ships that simulator runtime; macos-26 has iOS 26
+# runtimes only. Change SIMULATOR_* and XCODE_VERSION together, and re-record
+# the snapshots in the same PR.
+name: Pull request
+
+on:
+  pull_request:
+  workflow_dispatch:
+  # deployment.yml runs these checks before tagging a release.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_VERSION: '26.3'
+  WORKSPACE: GliaWidgets.xcworkspace
+  SIMULATOR_DESTINATION: platform=iOS Simulator,name=iPhone 16,OS=18.6
+  PACKAGES_DIR: ${{ github.workspace }}/.spm
+  DERIVED_DATA_DIR: ${{ github.workspace }}/DerivedData
+  SNAPSHOTS_REPO: salemove/ios-widgets-snapshots
+
+jobs:
+  test:
+    name: Tests and build
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Generate snapshots repo token
+        id: snapshots-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+          private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
+          owner: salemove
+          repositories: ios-widgets-snapshots
+          permission-contents: read
+
+      # Same order as the snapshots repo's checkout.sh: the PR branch if the
+      # snapshots repo has one, else the base branch, else master.
+      - name: Pick snapshots branch
+        id: snapshots-branch
+        env:
+          GH_TOKEN: ${{ steps.snapshots-token.outputs.token }}
+          SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+          DESTINATION_BRANCH: ${{ github.base_ref }}
+        run: |
+          branch=master
+          for candidate in "$DESTINATION_BRANCH" "$SOURCE_BRANCH"; do
+            if [ -n "$candidate" ] && gh api "repos/$SNAPSHOTS_REPO/branches/$candidate" --silent 2> /dev/null; then
+              branch="$candidate"
+            fi
+          done
+          echo "Using snapshots branch '$branch'"
+          echo "ref=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout snapshots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ${{ env.SNAPSHOTS_REPO }}
+          ref: ${{ steps.snapshots-branch.outputs.ref }}
+          token: ${{ steps.snapshots-token.outputs.token }}
+          path: SnapshotTests/__Snapshots__
+          lfs: true
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Cache Swift packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ env.PACKAGES_DIR }}
+          key: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-${{ hashFiles('GliaWidgets.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'WidgetsDependencies/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-
+
+      # Resolved on its own with a time limit, so a stalled resolution fails
+      # here with its output instead of hanging the test step.
+      - name: Resolve Swift packages
+        timeout-minutes: 15
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -workspace "$WORKSPACE" \
+            -scheme GliaWidgetsTests \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -scmProvider system
+
+      # A hosted runner sometimes starts with no simulators listed, and
+      # xcodebuild then fails on the destination before any test runs.
+      - name: Prepare simulator
+        timeout-minutes: 5
+        run: |
+          name=$(sed -n 's/.*name=\([^,]*\).*/\1/p' <<< "$SIMULATOR_DESTINATION")
+          os=$(sed -n 's/.*OS=\([^,]*\).*/\1/p' <<< "$SIMULATOR_DESTINATION")
+
+          runtime=""
+          for _ in $(seq 1 12); do
+            runtime=$(xcrun simctl list runtimes -j \
+              | jq -r --arg os "$os" '.runtimes[] | select(.isAvailable and .platform == "iOS" and .version == $os) | .identifier' \
+              | head -n 1)
+            [ -n "$runtime" ] && break
+            sleep 5
+          done
+          if [ -z "$runtime" ]; then
+            echo "::error::The iOS $os simulator runtime is not available on this runner"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+
+          udid=$(xcrun simctl list devices -j \
+            | jq -r --arg runtime "$runtime" --arg name "$name" '.devices[$runtime][]? | select(.isAvailable and .name == $name) | .udid' \
+            | head -n 1)
+          if [ -z "$udid" ]; then
+            udid=$(xcrun simctl create "$name" "$name" "$runtime")
+            echo "Created simulator $name ($udid)"
+          fi
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -workspace "$WORKSPACE" \
+            -scheme GliaWidgetsTests \
+            -destination "$SIMULATOR_DESTINATION" \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -derivedDataPath "$DERIVED_DATA_DIR" \
+            -resultBundlePath results/GliaWidgetsTests.xcresult \
+            -skipPackageUpdates \
+            | xcbeautify --renderer github-actions
+
+      - name: Snapshot tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -workspace "$WORKSPACE" \
+            -scheme SnapshotTests \
+            -destination "$SIMULATOR_DESTINATION" \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -derivedDataPath "$DERIVED_DATA_DIR" \
+            -resultBundlePath results/SnapshotTests.xcresult \
+            -skipPackageUpdates \
+            | xcbeautify --renderer github-actions
+
+      # Bitrise archived a signed development build here. Building for a
+      # device without signing gives the same compile check without
+      # certificates on PR jobs.
+      - name: Build test app for device
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace "$WORKSPACE" \
+            -scheme GliaTestApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -derivedDataPath "$DERIVED_DATA_DIR" \
+            -skipPackageUpdates \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-results
+          path: results/
+          retention-days: 14
+          if-no-files-found: ignore

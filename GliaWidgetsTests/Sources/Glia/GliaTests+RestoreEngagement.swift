@@ -122,6 +122,8 @@ extension GliaTests {
         // WidgetSDK
         let sdk = Glia(environment: sdkEnv)
         try await sdk.configure(with: .mock(), features: .all)
+        // The launch is deferred until the pending status is resolved.
+        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
 
         // Start chat engagement
         let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
