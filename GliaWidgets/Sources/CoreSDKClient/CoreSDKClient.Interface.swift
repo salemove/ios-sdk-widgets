@@ -1,7 +1,6 @@
 @_spi(GliaWidgets) internal import GliaCoreSDK
 import Combine
 import UIKit
-import GliaCoreDependency
 
 struct CoreSdkClient {
     var pushNotifications: PushNotifications
@@ -213,6 +212,7 @@ extension CoreSdkClient {
     typealias FileError = GliaCoreSDK.FileError
     typealias GeneralError = GliaCoreSDK.GeneralError
     typealias GliaCoreError = GliaCoreSDK.GliaCoreError
+    typealias MediaError = GliaCoreSDK.MediaError
     typealias ConfigurationProcessError = GliaCoreSDK.GliaCore.ConfigurationProcessError
     typealias Configuration = GliaCore.Configuration
     typealias ConfigurationError = GliaCoreSDK.ConfigurationError

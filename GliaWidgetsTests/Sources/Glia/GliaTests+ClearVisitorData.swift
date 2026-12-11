@@ -24,7 +24,7 @@ extension GliaTests {
     func testClearVisitorDataEndsEngagementAndClosesUI() async throws {
         let sdk = try await makeConfiguredSdkForClearVisitorData()
         var events: [GliaEvent] = []
-        try sdk.getEngagementLauncher(queueIds: ["mockedQueueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "mockedQueueId").startChat()
         sdk.onEvent = { events.append($0) }
         weak var rootCoordinator = sdk.rootCoordinator
         XCTAssertNotNil(rootCoordinator)
@@ -50,7 +50,7 @@ extension GliaTests {
         let sdk = try await makeConfiguredSdkForClearVisitorData()
         var events: [GliaEvent] = []
         sdk.environment.coreSdk.getCurrentEngagement = { nil }
-        try sdk.getEngagementLauncher(queueIds: ["mockedQueueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "mockedQueueId").startChat()
         sdk.interactor?.state = .enqueued(.mock, .chat)
         sdk.onEvent = { events.append($0) }
         weak var rootCoordinator = sdk.rootCoordinator
@@ -106,7 +106,7 @@ extension GliaTests {
     func testClearVisitorDataClearsCoreSessionBeforeClosingUI() async throws {
         let sdk = try await makeConfiguredSdkForClearVisitorData()
         sdk.environment.coreSdk.getCurrentEngagement = { nil }
-        try sdk.getEngagementLauncher(queueIds: ["mockedQueueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "mockedQueueId").startChat()
         var wasUIOpenWhenClearingCoreSession: Bool?
         sdk.environment.coreSdk.clearSession = { _ in
             wasUIOpenWhenClearingCoreSession = sdk.rootCoordinator != nil
@@ -126,7 +126,7 @@ extension GliaTests {
         })
         sdk.environment.coreSdk.authentication = { _ in authentication }
         sdk.environment.coreSdk.getCurrentEngagement = { nil }
-        try sdk.getEngagementLauncher(queueIds: ["mockedQueueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "mockedQueueId").startChat()
         weak var rootCoordinator = sdk.rootCoordinator
         XCTAssertNotNil(rootCoordinator)
 

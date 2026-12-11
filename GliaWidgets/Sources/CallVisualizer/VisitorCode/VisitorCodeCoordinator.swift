@@ -52,8 +52,9 @@ extension CallVisualizer {
             case .alert(let parentController):
                 codeController.modalPresentationStyle = .overFullScreen
                 codeController.modalTransitionStyle = .crossDissolve
-                parentController.present(codeController, animated: true)
-            case .embedded(let parentView, _):
+                parentController.object?.present(codeController, animated: true)
+            case .embedded(let container, _):
+                guard let parentView = container.object else { break }
                 parentView.subviews.forEach { $0.removeFromSuperview() }
                 parentView.addSubview(codeController.view)
                 codeController.view.translatesAutoresizingMaskIntoConstraints = false

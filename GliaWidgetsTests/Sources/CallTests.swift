@@ -60,4 +60,40 @@ class CallTests: XCTestCase {
         XCTAssertTrue(call.audio.stream.value.isNone)
         XCTAssertTrue(call.video.stream.value.isNone)
     }
+
+    func test_localVideoStreamReplacedDuringStartedCallIsPlayed() {
+        let call = startedTwoWayVideoCall()
+        var isPlayed = false
+
+        call.updateVideoStream(with: CoreSdkClient.MockVideoStreamable.mock(playVideoFunc: { isPlayed = true }))
+
+        XCTAssertTrue(isPlayed)
+    }
+
+    func test_localVideoStreamReplacedDuringStartedCallIsNotPlayedWhenVisitorTurnedOffVideo() {
+        let call = startedTwoWayVideoCall()
+        call.toggleVideo()
+        var isPlayed = false
+
+        call.updateVideoStream(with: CoreSdkClient.MockVideoStreamable.mock(playVideoFunc: { isPlayed = true }))
+
+        XCTAssertFalse(isPlayed)
+    }
+
+    func test_localVideoStreamReplacedDuringStartedCallIsNotPlayedWhenVisitorIsOnHold() {
+        let call = startedTwoWayVideoCall()
+        call.isVisitorOnHold.value = true
+        var isPlayed = false
+
+        call.updateVideoStream(with: CoreSdkClient.MockVideoStreamable.mock(playVideoFunc: { isPlayed = true }))
+
+        XCTAssertFalse(isPlayed)
+    }
+
+    private func startedTwoWayVideoCall() -> Call {
+        let call: Call = .mock(kind: .video(direction: .twoWay), environment: .mock)
+        call.updateVideoStream(with: CoreSdkClient.MockVideoStreamable.mock())
+        call.updateVideoStream(with: CoreSdkClient.MockVideoStreamable.mock(getIsRemoteFunc: { true }))
+        return call
+    }
 }

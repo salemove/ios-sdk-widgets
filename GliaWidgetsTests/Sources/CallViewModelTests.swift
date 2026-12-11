@@ -1020,4 +1020,102 @@ class CallViewModelTests: XCTestCase {
 
         XCTAssertTrue(isFinished)
     }
+
+    @MainActor
+    func test_dismissingErrorAlertWhileEnqueueingEndsQueueingAndFinishes() async {
+        let interactor = Interactor.mock()
+        interactor.state = .enqueueing(.audioCall)
+        viewModel = .mock(interactor: interactor)
+        var errorAlertDismissed: (@MainActor () async -> Void)?
+        viewModel.engagementAction = { action in
+            if case let .showAlert(.error(_, dismissed)) = action {
+                errorAlertDismissed = dismissed
+            }
+        }
+        var isFinished = false
+        viewModel.engagementDelegate = { event in
+            if case .finished = event {
+                isFinished = true
+            }
+        }
+
+        viewModel.interactorEvent(.error(.mock()))
+        await errorAlertDismissed?()
+
+        XCTAssertEqual(interactor.state, .ended(.byVisitor))
+        XCTAssertTrue(isFinished)
+    }
+
+    @MainActor
+    func test_dismissingErrorAlertWhileEngagedFinishesWithoutEndingEngagement() async {
+        var interactorEnv = Interactor.Environment.mock
+        var isEndEngagementCalled = false
+        interactorEnv.coreSdk.endEngagement = {
+            isEndEngagementCalled = true
+            return true
+        }
+        let interactor = Interactor.mock(environment: interactorEnv)
+        let engagedOperator: CoreSdkClient.Operator = .mock()
+        interactor.state = .engaged(engagedOperator)
+        viewModel = .mock(interactor: interactor)
+        var errorAlertDismissed: (@MainActor () async -> Void)?
+        viewModel.engagementAction = { action in
+            if case let .showAlert(.error(_, dismissed)) = action {
+                errorAlertDismissed = dismissed
+            }
+        }
+        var isFinished = false
+        viewModel.engagementDelegate = { event in
+            if case .finished = event {
+                isFinished = true
+            }
+        }
+
+        viewModel.interactorEvent(.error(.mock()))
+        await errorAlertDismissed?()
+
+        XCTAssertEqual(interactor.state, .engaged(engagedOperator))
+        XCTAssertFalse(isEndEngagementCalled)
+        XCTAssertTrue(isFinished)
+    }
+
+    func test_deniedMicrophoneShowsMicrophoneSettingsAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "denied", error: CoreSdkClient.MediaError.permissionDenied)
+
+        XCTAssertEqual(shownAlert(for: .audioStreamError(error)), .microphoneSettings())
+    }
+
+    func test_otherAudioErrorShowsErrorAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "unexpected status code: 403", error: CoreSdkClient.GeneralError.internalError)
+
+        XCTAssertEqual(shownAlert(for: .audioStreamError(error)), .error(error: error))
+    }
+
+    func test_deniedCameraShowsCameraSettingsAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "denied", error: CoreSdkClient.MediaError.permissionDenied)
+
+        XCTAssertEqual(shownAlert(for: .videoStreamError(error)), .cameraSettings())
+    }
+
+    func test_otherVideoErrorShowsErrorAlert() {
+        let error = CoreSdkClient.SalemoveError(reason: "network", error: CoreSdkClient.GeneralError.networkError)
+
+        XCTAssertEqual(shownAlert(for: .videoStreamError(error)), .error(error: error))
+    }
+}
+
+private extension CallViewModelTests {
+    func shownAlert(for event: InteractorEvent) -> AlertInputType? {
+        let viewModel: CallViewModel = .mock()
+        var alert: AlertInputType?
+        viewModel.engagementAction = { action in
+            if case let .showAlert(input) = action {
+                alert = input
+            }
+        }
+
+        viewModel.interactorEvent(event)
+
+        return alert
+    }
 }
