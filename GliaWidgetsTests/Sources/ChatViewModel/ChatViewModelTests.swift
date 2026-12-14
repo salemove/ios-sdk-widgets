@@ -1980,10 +1980,7 @@ class ChatViewModelTests: XCTestCase {
 
         viewModel.interactorEvent(.receivedMessage(.mock(sender: .init(type: .operator))))
 
-        // To-do will be removed when combine and async/await bridge is implemented
-        await waitUntil {
-            calls == [.secureMarkMessagesAsRead]
-        }
+        await viewModel.markMessagesAsReadTask.value?.value
         XCTAssertEqual(calls, [.secureMarkMessagesAsRead])
     }
     
@@ -2069,10 +2066,7 @@ class ChatViewModelTests: XCTestCase {
 
         viewModel.markMessagesAsRead()
 
-        // To-do will be removed when combine and async/await bridge is implemented
-        await waitUntil {
-            calls == [.secureMarkMessagesAsRead]
-        }
+        await viewModel.markMessagesAsReadTask.value?.value
 
         XCTAssertEqual(calls, [.secureMarkMessagesAsRead])
     }
@@ -2186,10 +2180,7 @@ class ChatViewModelTests: XCTestCase {
         viewModel.markMessagesAsRead()
         notificationPublisher.send(.init(name: UIApplication.willEnterForegroundNotification))
 
-        // To-do will be removed when combine and async/await bridge is implemented
-        await waitUntil {
-            calls == [.secureMarkMessagesAsRead]
-        }
+        await viewModel.markMessagesAsReadTask.value?.value
         XCTAssertEqual(calls, [.secureMarkMessagesAsRead])
     }
     

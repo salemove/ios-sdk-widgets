@@ -79,6 +79,9 @@ class ChatViewModel: EngagementViewModel {
     private(set) var chatType: ChatType
 
     private var markMessagesAsReadCancellables = CancelBag()
+    /// The latest "mark messages as read" request, so tests can wait for it.
+    /// It is set from the scheduler that delivers the visibility update, hence the lock.
+    let markMessagesAsReadTask = LockIsolated<Task<Void, Never>?>(nil)
 
     private(set) var entryWidget: EntryWidget?
 
@@ -1299,17 +1302,22 @@ extension ChatViewModel: ApplicationVisibilityTracker {
             delayScheduler: environment.combineScheduler.global
         )
         .sink { [weak self] _ in
-            Task {
-                do {
-                    try await self?.environment.secureConversations.markMessagesAsRead()
-                } catch {
-                    self?.environment.log.prefixed(Self.self).warning(
-                        "Marking messages as read failed: \(error)"
-                    )
-                }
-            }
+            guard let self else { return }
+            markMessagesAsReadTask.setValue(Task { [weak self] in
+                await self?.sendMarkMessagesAsReadRequest()
+            })
         }
         .store(in: &markMessagesAsReadCancellables)
+    }
+
+    private func sendMarkMessagesAsReadRequest() async {
+        do {
+            try await environment.secureConversations.markMessagesAsRead()
+        } catch {
+            environment.log.prefixed(Self.self).warning(
+                "Marking messages as read failed: \(error)"
+            )
+        }
     }
 }
 

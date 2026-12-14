@@ -902,10 +902,7 @@ final class SecureConversationsTranscriptModelTests: XCTestCase {
         viewModel.isViewActive.value = true
 
         await viewModel.start(isTranscriptFetchNeeded: true)
-        // Will be removed when combine and async bridge is implemented
-        await waitUntil {
-            calls == [.secureMarkMessagesAsRead]
-        }
+        await viewModel.markMessagesAsReadTask.value?.value
 
         XCTAssertEqual(calls, [.secureMarkMessagesAsRead])
     }
@@ -1018,10 +1015,7 @@ final class SecureConversationsTranscriptModelTests: XCTestCase {
 
         await viewModel.start(isTranscriptFetchNeeded: true)
 
-        // Will be removed when fetchChatHistory is converted to async
-        await waitUntil {
-            calls == [.secureMarkMessagesAsRead]
-        }
+        await viewModel.markMessagesAsReadTask.value?.value
 
         XCTAssertEqual(calls, [.secureMarkMessagesAsRead])
     }
@@ -1089,10 +1083,7 @@ final class SecureConversationsTranscriptModelTests: XCTestCase {
         )
         interactor.receive(message: message)
 
-        // TO-DO will be removed with combine/async bridge
-        await waitUntil {
-            calls.contains(.secureMarkMessagesAsRead)
-        }
+        await viewModel.markMessagesAsReadTask.value?.value
 
         XCTAssertTrue(calls.contains(.secureMarkMessagesAsRead))
     }
