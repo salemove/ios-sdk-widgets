@@ -20,9 +20,9 @@ class ViewFactory {
     }
 
     func makeChatView(
-        endCmd: Cmd,
-        closeCmd: Cmd,
-        backCmd: Cmd
+        endCmd: AsyncCmd,
+        closeCmd: AsyncCmd,
+        backCmd: AsyncCmd
     ) -> ChatView {
         return ChatView(
             with: theme.chat,
@@ -39,28 +39,28 @@ class ViewFactory {
 
     static func chatHeaderProps(
         theme: Theme,
-        endCmd: Cmd,
-        closeCmd: Cmd,
-        backCmd: Cmd
+        endCmd: AsyncCmd,
+        closeCmd: AsyncCmd,
+        backCmd: AsyncCmd
     ) -> ChatView.Props {
-        let backButton = theme.chat.header.backButton.map { HeaderButton.Props(tap: backCmd, style: $0) }
+        let backButton = theme.chat.header.backButton.map { HeaderButton.Props(tap: .async(backCmd), style: $0) }
 
         return .init(
             header: .init(
                 title: theme.chat.title,
                 effect: .none,
-                endButton: .init(style: theme.chat.header.endButton, tap: .sync(endCmd), accessibilityIdentifier: "header_end_button"),
+                endButton: .init(style: theme.chat.header.endButton, tap: .async(endCmd), accessibilityIdentifier: "header_end_button"),
                 backButton: backButton,
-                closeButton: .init(tap: closeCmd, style: theme.chat.header.closeButton),
+                closeButton: .init(tap: .async(closeCmd), style: theme.chat.header.closeButton),
                 style: theme.chat.header
             )
         )
     }
 
     func makeCallView(
-        endCmd: Cmd,
-        closeCmd: Cmd,
-        backCmd: Cmd
+        endCmd: AsyncCmd,
+        closeCmd: AsyncCmd,
+        backCmd: AsyncCmd
     ) -> CallView {
         return CallView(
             with: theme.call,
@@ -76,19 +76,19 @@ class ViewFactory {
 
     static func callHeaderProps(
         theme: Theme,
-        endCmd: Cmd,
-        closeCmd: Cmd,
-        backCmd: Cmd
+        endCmd: AsyncCmd,
+        closeCmd: AsyncCmd,
+        backCmd: AsyncCmd
     ) -> CallView.Props {
-        let backButton = theme.call.header.backButton.map { HeaderButton.Props( tap: backCmd, style: $0) }
+        let backButton = theme.call.header.backButton.map { HeaderButton.Props(tap: .async(backCmd), style: $0) }
 
         return .init(
             header: .init(
                 title: "",
                 effect: .none,
-                endButton: .init(style: theme.call.header.endButton, tap: .sync(endCmd), accessibilityIdentifier: "header_end_button"),
+                endButton: .init(style: theme.call.header.endButton, tap: .async(endCmd), accessibilityIdentifier: "header_end_button"),
                 backButton: backButton,
-                closeButton: .init(tap: closeCmd, style: theme.call.header.closeButton),
+                closeButton: .init(tap: .async(closeCmd), style: theme.call.header.closeButton),
                 style: theme.call.header
             )
         )

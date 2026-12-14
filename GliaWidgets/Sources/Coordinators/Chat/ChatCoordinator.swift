@@ -85,27 +85,10 @@ class ChatCoordinator: SubFlowCoordinator, FlowCoordinator {
         // we are to store it in coordinator and return in when needed.
         let model: SecureConversations.ChatWithTranscriptModel
 
-        let start: () -> Void
-
-        defer {
-            start()
-        }
-
         if startWithSecureTranscriptFlow {
-            let transcriptModel = transcriptModel(with: { [weak self] in self?.controller })
-            model = .transcript(transcriptModel)
-            // For initial SC flow (when it is started), start method was called
-            // from view did load initiating socket events observation and loading
-            // chat transcript. Now, because of migration back from chat to SC is
-            // possible we need to call `start` here.
-            start = {
-                Task {
-                    await transcriptModel.start(isTranscriptFetchNeeded: true)
-                }
-            }
+            model = .transcript(transcriptModel(with: { [weak self] in self?.controller }))
         } else {
             model = .chat(chatModel(replaceExistingEnqueueing: replaceExistingEnqueueing))
-            start = {}
         }
 
         environment.log.prefixed(Self.self).info("Create Chat screen")

@@ -57,11 +57,8 @@ extension ChatViewModelTests {
         }
         await viewModel.start()
         interactorMock.state = .engaged(nil)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            calls == [.updateVisibility(.enabled)]
-        }
         XCTAssertEqual(
             calls,
             [.updateVisibility(.enabled)]

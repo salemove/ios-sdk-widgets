@@ -98,7 +98,7 @@ final class ChatViewTest: XCTestCase {
         weak var controller: ChatViewController?
         weak var viewModel: ChatViewModel?
 
-        try autoreleasepool {
+        var closingViewModel: ChatViewModel? = try autoreleasepool {
             coordinator.start()
 
             let chatController = try XCTUnwrap(coordinator.navigationPresenter.viewControllers.last as? ChatViewController)
@@ -106,10 +106,32 @@ final class ChatViewTest: XCTestCase {
             controller = chatController
             viewModel = chatViewModel
             chatViewModel.interactorEvent(.stateChanged(.ended(.byVisitor)))
-            chatViewModel.event(.closeTapped)
+            return chatViewModel
         }
+        await closingViewModel?.navigationEvent(.closeTapped)
+        closingViewModel = nil
 
         await assertChatViewIsReleased(controller: { controller }, viewModel: { viewModel })
+    }
+
+    @MainActor
+    func test_headerCloseCommandFinishesEngagementOnceAwaited() async throws {
+        let viewModel = ChatViewModel.mock()
+        let controller = await ChatViewController.mock(chatViewModel: viewModel)
+        var isFinished = false
+        viewModel.engagementDelegate = { event in
+            if case .finished = event { isFinished = true }
+        }
+        // An ended engagement closes without a confirmation alert.
+        viewModel.interactor.state = .ended(.byVisitor)
+        let chatView = try XCTUnwrap(controller.view as? ChatView)
+        guard case let .async(close) = chatView.props.header.closeButton?.tap else {
+            return XCTFail("Expected async action")
+        }
+
+        await close()
+
+        XCTAssertTrue(isFinished)
     }
 
     private func assertChatViewIsReleased(

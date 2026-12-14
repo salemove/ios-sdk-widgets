@@ -38,8 +38,7 @@ extension ChatViewModelTests {
         viewModel.action = { spy.actions.append($0) }
 
         await viewModel.start()
-        viewModel.event(.loadOlderHistoryRequested)
-        await Task.yield()
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(spy.olderHistoryStates, [.init(canLoad: false, isLoading: false)])
     }
@@ -50,8 +49,7 @@ extension ChatViewModelTests {
         await viewModel.start()
         spy.actions.removeAll()
 
-        viewModel.event(.loadOlderHistoryRequested)
-        await Task.yield()
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertTrue(spy.actions.isEmpty)
     }
@@ -69,22 +67,21 @@ extension ChatViewModelTests {
         )
         await viewModel.start()
 
-        viewModel.event(.loadOlderHistoryRequested)
-        viewModel.event(.loadOlderHistoryRequested)
-        await waitUntil { fetchCount == 1 }
-        await Task.yield()
+        let firstLoad = Task { await viewModel.asyncEvent(.loadOlderHistoryRequested) }
+        await waitUntil { gate.isWaiting }
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(fetchCount, 1)
         XCTAssertEqual(spy.olderHistoryStates.last, .init(canLoad: true, isLoading: true))
 
         gate.open(with: .init(messages: []))
-        await viewModel.olderHistoryLoader.currentLoad?.value
+        await firstLoad.value
     }
 
     @MainActor
     func test_loadOlderHistoryRequestedPassesKeysFromPreviousPages() async {
         var requestedKeys: [CoreSdkClient.OlderChatHistoryPage] = []
-        let (viewModel, spy) = Self.makeOlderHistoryViewModel(
+        let (viewModel, _) = Self.makeOlderHistoryViewModel(
             olderPage: Self.olderPage2,
             fetchOlderChatHistory: { key in
                 requestedKeys.append(key)
@@ -94,10 +91,9 @@ extension ChatViewModelTests {
         )
         await viewModel.start()
 
-        await loadOlderHistory(viewModel, spy: spy)
-        await loadOlderHistory(viewModel, spy: spy)
-        viewModel.event(.loadOlderHistoryRequested)
-        await Task.yield()
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(requestedKeys, [Self.olderPage2, Self.olderPage3])
     }
@@ -114,7 +110,7 @@ extension ChatViewModelTests {
         await viewModel.start()
         spy.actions.removeAll()
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(viewModel.historySection.items.compactMap(\.chatMessage?.id), ["msg-1", "msg-2", "msg-3"])
         XCTAssertEqual(spy.olderHistoryStates, [
@@ -137,7 +133,7 @@ extension ChatViewModelTests {
         viewModel.interactorEvent(.receivedMessage(.mock(id: "msg-3")))
         spy.actions.removeAll()
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(viewModel.historySection.items.compactMap(\.chatMessage?.id), ["msg-1", "msg-2"])
         XCTAssertEqual(spy.prependedRows, [.init(count: 1, section: viewModel.historySection.index)])
@@ -163,7 +159,7 @@ extension ChatViewModelTests {
         spy.actions.removeAll()
         warnings.removeAll()
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(viewModel.historySection.items.compactMap(\.chatMessage?.id), ["msg-3"])
         XCTAssertEqual(spy.olderHistoryStates, [
@@ -173,7 +169,7 @@ extension ChatViewModelTests {
         XCTAssertTrue(spy.prependedRows.isEmpty)
         XCTAssertEqual(warnings.count, 1)
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
         XCTAssertEqual(requestedKeys, [Self.olderPage2, Self.olderPage2])
     }
 
@@ -189,7 +185,7 @@ extension ChatViewModelTests {
         await viewModel.start()
         spy.actions.removeAll()
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertTrue(spy.prependedRows.isEmpty)
         XCTAssertEqual(spy.olderHistoryStates.last, .init(canLoad: true, isLoading: false))
@@ -202,13 +198,13 @@ extension ChatViewModelTests {
             sender: .operator,
             attachment: .mock(type: .singleChoice, files: [], imageUrl: nil, options: [try .mock()])
         )
-        let (viewModel, spy) = Self.makeOlderHistoryViewModel(
+        let (viewModel, _) = Self.makeOlderHistoryViewModel(
             olderPage: Self.olderPage2,
             fetchOlderChatHistory: { _ in .init(messages: [choiceCard]) }
         )
         await viewModel.start()
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         guard case let .choiceCard(_, _, _, isActive) = viewModel.historySection.items.first?.kind else {
             return XCTFail("Expected an older choice card at the top of history")
@@ -287,13 +283,5 @@ extension ChatViewModelTests {
         let spy = OlderHistoryActionSpy()
         viewModel.action = { spy.actions.append($0) }
         return (viewModel, spy)
-    }
-
-    /// Requests the next older page and waits until the load finishes.
-    @MainActor
-    func loadOlderHistory(_ viewModel: ChatViewModel, spy: OlderHistoryActionSpy) async {
-        let finishedLoads = spy.olderHistoryStates.filter { !$0.isLoading }.count
-        viewModel.event(.loadOlderHistoryRequested)
-        await waitUntil { spy.olderHistoryStates.filter { !$0.isLoading }.count > finishedLoads }
     }
 }

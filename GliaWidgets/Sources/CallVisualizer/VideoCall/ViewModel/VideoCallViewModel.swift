@@ -125,9 +125,9 @@ extension CallVisualizer.VideoCallViewModel {
         let buttonBarProps = makeButtonBarProps()
         let backButton = style.header.backButton.map {
             HeaderButton.Props(
-                tap: .init { [weak self] in
+                tap: .sync(.init { [weak self] in
                     self?.delegate?(.minimized)
-                },
+                }),
                 style: $0
             )
         }

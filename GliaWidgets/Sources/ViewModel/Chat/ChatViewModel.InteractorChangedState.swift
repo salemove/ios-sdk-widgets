@@ -33,14 +33,9 @@ extension ChatViewModel {
             }
 
             switch endedEngagement.actionOnEnd {
-            case .showSurvey:
-                Task { [weak self] in
-                    await self?.endSession()
-                }
-            case .retain:
-                Task {
-                    await asyncDelegate?(.liveChatEngagementUpgradedToSecureMessaging(self))
-                }
+            case .showSurvey, .retain:
+                // Handled in `interactorStateChangedFollowUp(_:)`.
+                break
             case .showEndedNotification:
                 handleOperatorEndedEngagement()
             case let .unknown(unhandledCase):
@@ -55,6 +50,22 @@ extension ChatViewModel {
         // longer stays on integrator's screen when engagement is ended (this behaviour
         // was aligned with Android).
         case .ended:
+            break
+        }
+    }
+
+    /// The awaited part of `handleInteractorStateChanged(_:)`.
+    @MainActor
+    func interactorStateChangedFollowUp(_ interactorState: InteractorState) async {
+        guard case .ended(.byOperator) = interactorState, let endedEngagement = interactor.endedEngagement else { return }
+        switch endedEngagement.actionOnEnd {
+        case .showSurvey:
+            await endSession()
+        case .retain:
+            await asyncDelegate?(.liveChatEngagementUpgradedToSecureMessaging(self))
+        case .showEndedNotification, .unknown:
+            break
+        @unknown default:
             break
         }
     }

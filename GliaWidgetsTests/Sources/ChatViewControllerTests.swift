@@ -134,10 +134,7 @@ class ChatViewControllerTests: XCTestCase {
             .presentSnackBar
         ]
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            calls == expectedCalls
-        }
+        await viewModel.interactorEventFollowUpTask?.value
         XCTAssertEqual(
             calls, expectedCalls
         )

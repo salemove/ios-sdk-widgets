@@ -183,9 +183,9 @@ final class CallVisualizerCoordinatorTests: XCTestCase {
         coordinator.showVideoCallViewController()
         XCTAssertFalse(presentingViewController.view.subviews.isEmpty)
 
-        coordinator.declineEngagement()
+        await coordinator.declineEngagement()
 
-        await waitUntil { presentingViewController.view.subviews.isEmpty }
+        XCTAssertTrue(presentingViewController.view.subviews.isEmpty)
     }
 
     func test_handleAcceptedUpgrade() {

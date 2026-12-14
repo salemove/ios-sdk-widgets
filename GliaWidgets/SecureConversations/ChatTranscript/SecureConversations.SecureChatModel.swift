@@ -38,4 +38,9 @@ extension SecureChatModel where Chat: CommonEngagementModel, Transcript: CommonE
     func event(_ event: EngagementViewModel.Event) {
         engagementModel.event(event)
     }
+
+    @MainActor
+    func navigationEvent(_ event: EngagementViewModel.NavigationEvent) async {
+        await engagementModel.navigationEvent(event)
+    }
 }

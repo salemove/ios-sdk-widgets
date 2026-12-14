@@ -225,15 +225,14 @@ extension CallVisualizer.Coordinator {
 // MARK: - Ending engagement
 
 extension CallVisualizer.Coordinator {
-    func declineEngagement() {
-        Task { @MainActor [weak self] in
-            do {
-                try await self?.activeInteractor?.endEngagement()
-            } catch {
-                self?.environment.log.prefixed(Self.self).warning("Ending call visualizer engagement failed: \(error)")
-            }
-            self?.end()
+    @MainActor
+    func declineEngagement() async {
+        do {
+            try await activeInteractor?.endEngagement()
+        } catch {
+            environment.log.prefixed(Self.self).warning("Ending call visualizer engagement failed: \(error)")
         }
+        end()
     }
 
     func minimize() {
@@ -316,7 +315,7 @@ private extension CallVisualizer.Coordinator {
                 },
                 declined: { [weak self] in
                     answer(false)
-                    self?.declineEngagement()
+                    await self?.declineEngagement()
                 }
             )
         )
@@ -330,7 +329,7 @@ private extension CallVisualizer.Coordinator {
             as: .error(
                 error: error,
                 dismissed: { [weak self] in
-                    self?.declineEngagement()
+                    await self?.declineEngagement()
                 }
             )
         )
@@ -406,7 +405,7 @@ private extension CallVisualizer.Coordinator {
             effect: .none,
             endButton: nil,
             backButton: nil,
-            closeButton: .init(tap: close, style: theme.chat.header.closeButton),
+            closeButton: .init(tap: .sync(close), style: theme.chat.header.closeButton),
             style: theme.chat.header
         )
 

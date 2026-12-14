@@ -6,11 +6,11 @@ extension Survey.ViewController.Props {
     static func live(
         sdkSurvey: CoreSdkClient.Survey,
         engagementId: String,
-        submitSurveyAnswer: @escaping (
+        submitSurveyAnswer: @escaping @MainActor (
             _ answers: [CoreSdkClient.Survey.Answer],
             _ surveyId: CoreSdkClient.Survey.Id,
             _ engagementId: String
-        ) -> Void,
+        ) async -> Void,
         cancel: @escaping () -> Void,
         endEditing: @escaping () -> Void,
         updateProps: @escaping (Self) -> Void,
@@ -84,12 +84,13 @@ extension Survey.ViewController.Props {
             }
 
             isSubmitted = true
-            submitSurveyAnswer(
+            // The screen closes without waiting for the answers to be sent.
+            completion()
+            await submitSurveyAnswer(
                 currentProps.toCoreSdkAnswers(),
                 sdkSurvey.id,
                 engagementId
             )
-            completion()
         }
         return props
     }

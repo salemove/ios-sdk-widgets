@@ -53,9 +53,6 @@ extension SecureConversations {
         private func makeSecureConversationsWelcomeViewController() -> SecureConversations.WelcomeViewController {
             environment.log.prefixed(Self.self).info("Create Message Center screen")
             let viewModel = makeWelcomeViewModel()
-            Task {
-                await viewModel.start()
-            }
 
             let controller = SecureConversations.WelcomeViewController(
                 viewFactory: viewFactory,

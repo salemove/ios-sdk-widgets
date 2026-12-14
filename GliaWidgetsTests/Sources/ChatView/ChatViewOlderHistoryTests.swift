@@ -52,13 +52,15 @@ final class ChatViewOlderHistoryTests: XCTestCase {
         XCTAssertNil(view.tableView.refreshControl)
     }
 
-    func test_pullingRefreshControlRequestsOlderHistory() {
+    @MainActor
+    func test_pullingRefreshControlRequestsOlderHistory() async {
         let view = makeView()
         var requests = 0
         view.loadOlderHistoryRequested = { requests += 1 }
         view.setOlderHistoryState(canLoad: true, isLoading: false)
 
         view.olderHistoryRefreshControl.sendActions(for: .valueChanged)
+        await view.olderHistoryLoadTask?.value
 
         XCTAssertEqual(requests, 1)
     }

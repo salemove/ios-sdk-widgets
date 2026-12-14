@@ -107,11 +107,12 @@ class CallViewModel: EngagementViewModel, ViewModel {
         // Audio/Video engagement. That `call.end()` breaks the flow and SDK does not
         // handle `connected` state properly. So we need to skip handling `.ended` state
         // on the start of a new engagement.
-        switch interactor.state {
+        let stateOnStart = interactor.state
+        switch stateOnStart {
         case .ended:
             break
         default:
-            update(for: interactor.state)
+            update(for: stateOnStart)
         }
 
         // The call can start while the Call screen is minimized and its view is not loaded yet;
@@ -128,6 +129,8 @@ class CallViewModel: EngagementViewModel, ViewModel {
             showConnecting()
             answer(true, nil)
         }
+
+        await updateFollowUp(for: stateOnStart)
     }
 
     override func viewWillAppear() {
@@ -145,14 +148,18 @@ class CallViewModel: EngagementViewModel, ViewModel {
             action?(.queue)
         case .engaged:
             showConnecting()
-            Task {
-                await showSnackBarIfNeeded()
-            }
         case .ended:
             call.end()
         default:
             break
         }
+    }
+
+    @MainActor
+    override func updateFollowUp(for state: InteractorState) async {
+        await super.updateFollowUp(for: state)
+        guard case .engaged = state else { return }
+        await showSnackBarIfNeeded()
     }
 
     private func setVisitorOnHold(_ isOnHold: Bool) {

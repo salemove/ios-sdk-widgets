@@ -429,11 +429,8 @@ class CallViewModelTests: XCTestCase {
             }
         }
         interactor.state = .enqueueing(.audioCall)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            calls == [.showLiveObservationAlert]
-        }
         XCTAssertEqual(calls, [.showLiveObservationAlert])
     }
 
@@ -465,11 +462,8 @@ class CallViewModelTests: XCTestCase {
         }
         await viewModel.start()
         interactor.state = .enqueueing(.audioCall)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            alertConfig != nil
-        }
         await alertConfig?.accepted()
         XCTAssertEqual(interactor.state, .enqueued(.mock, .audioCall))
     }
@@ -508,11 +502,8 @@ class CallViewModelTests: XCTestCase {
             }
         }
         interactor.state = .enqueueing(.audioCall)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            alertConfig != nil
-        }
         await alertConfig?.declined()
 
         XCTAssertEqual(interactor.state, .ended(.byVisitor))
