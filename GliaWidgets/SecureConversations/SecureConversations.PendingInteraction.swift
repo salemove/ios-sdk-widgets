@@ -12,8 +12,10 @@ extension SecureConversations {
         /// when subscribers see it.
         @Published private(set) var isPendingStatusResolved = false
         private let environment: Environment
-        private var pendingStatusTask: Task<Void, Never>?
-        private var unreadMessageCountTask: Task<Void, Never>?
+        /// Reads the pending status stream until it ends. Readable so tests can wait for it.
+        private(set) var pendingStatusTask: Task<Void, Never>?
+        /// Reads the unread message count stream until it ends. Readable so tests can wait for it.
+        private(set) var unreadMessageCountTask: Task<Void, Never>?
         private var activeInteractor: Interactor?
         private var cancelBag = CancelBag()
 

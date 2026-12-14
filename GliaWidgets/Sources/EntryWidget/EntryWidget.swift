@@ -15,7 +15,8 @@ public final class EntryWidget: NSObject {
     private let configuration: Configuration
     private let environment: Environment
     @Published private var unreadSecureMessageCount: Int?
-    private var unreadSecureMessageTask: Task<Void, Never>?
+    /// Reads the unread secure message count stream until it ends. Readable so tests can wait for it.
+    private(set) var unreadSecureMessageTask: Task<Void, Never>?
     @Published private var hasPendingInteraction: Bool = false
     @Published var viewState: ViewState = .loading
     private var ongoingEngagement: CoreSdkClient.Engagement?

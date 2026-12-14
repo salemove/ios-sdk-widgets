@@ -108,10 +108,7 @@ class EntryWidgetTests: XCTestCase {
             environment: environment
         )
 
-        await waitUntil {
-            guard case let .mediaTypes(mediaTypes) = entryWidget.viewState else { return false }
-            return mediaTypes.contains(.init(type: .secureMessaging, badgeCount: 5))
-        }
+        await entryWidget.unreadSecureMessageTask?.value
         
         entryWidget.show(in: .init())
         if case let .mediaTypes(mediaTypes) = entryWidget.viewState {
@@ -138,9 +135,7 @@ class EntryWidgetTests: XCTestCase {
             environment: environment
         )
 
-        await waitUntil {
-            envCalls == [.observeSecureUnreadMessageCount]
-        }
+        await entryWidget.unreadSecureMessageTask?.value
 
         XCTAssertEqual(envCalls, [.observeSecureUnreadMessageCount])
         withExtendedLifetime(entryWidget) {}
@@ -194,9 +189,7 @@ class EntryWidgetTests: XCTestCase {
         let expectedViewState = EntryWidget.ViewState.mediaTypes(
             [.init(type: .video), .init(type: .audio), .init(type: .chat), .init(type: .secureMessaging, badgeCount: 5)]
         )
-        await waitUntil {
-            entryWidget.viewState == expectedViewState
-        }
+        await entryWidget.unreadSecureMessageTask?.value
 
         XCTAssertEqual(
             entryWidget.viewState,
@@ -292,9 +285,7 @@ class EntryWidgetTests: XCTestCase {
         let expectedViewState = EntryWidget.ViewState.mediaTypes(
             [.init(type: .video), .init(type: .audio), .init(type: .chat), .init(type: .secureMessaging, badgeCount: 5)]
         )
-        await waitUntil {
-            entryWidget.viewState == expectedViewState
-        }
+        await entryWidget.unreadSecureMessageTask?.value
 
         XCTAssertEqual(
             entryWidget.viewState,
