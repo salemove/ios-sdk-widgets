@@ -228,18 +228,26 @@ class ChatViewModel: EngagementViewModel {
             action?(.connected(name: name, imageUrl: pictureUrl))
             action?(.scrollToBottom(animated: false))
             action?(.setMessageEntryEnabled(true))
-
-            Task {
-                await fetchSiteConfigurations()
-            }
-
-            let messagesToSend = pendingMessages
-            Task { [weak self] in
-                await self?.sendPendingMessages(messagesToSend)
-            }
         default:
             break
         }
+    }
+
+    @MainActor
+    override func updateFollowUp(for state: InteractorState) async {
+        await super.updateFollowUp(for: state)
+        guard case .engaged = state, interactor.currentEngagement?.isTransferredSecureConversation == false else { return }
+        // Pending messages are sent without waiting for the site configuration.
+        async let siteConfigurationsFetch: Void = fetchSiteConfigurations()
+        await sendPendingMessages(pendingMessages)
+        await siteConfigurationsFetch
+    }
+
+    @MainActor
+    override func interactorEventFollowUp(_ event: InteractorEvent) async {
+        await super.interactorEventFollowUp(event)
+        guard case let .stateChanged(state) = event else { return }
+        await interactorStateChangedFollowUp(state)
     }
 
     override func interactorEvent(_ event: InteractorEvent) {
@@ -388,6 +396,8 @@ extension ChatViewModel {
             await sendChoiceCardResponse(option, to: messageId)
         case .downloadTapped(let download):
             await downloadTapped(download)
+        case .loadOlderHistoryRequested:
+            await loadOlderHistory()
         }
     }
 
@@ -407,8 +417,6 @@ extension ChatViewModel {
             isChatScrolledToBottom.value = bottomReached
         case .linkTapped(let url):
             linkTapped(url)
-        case .loadOlderHistoryRequested:
-            loadOlderHistory()
         }
     }
 
@@ -544,8 +552,9 @@ extension ChatViewModel {
         return messages
     }
 
-    private func loadOlderHistory() {
-        olderHistoryLoader.loadOlderItems(
+    @MainActor
+    private func loadOlderHistory() async {
+        await olderHistoryLoader.loadOlderItems(
             into: historySection,
             knownMessageIds: { [weak self] in
                 guard let self else { return [] }

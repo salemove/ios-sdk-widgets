@@ -4,7 +4,11 @@ extension ChatView {
     func setupOlderHistoryRefreshControl() {
         olderHistoryRefreshControl.tintColor = style.olderMessagesIndicatorColor
         olderHistoryRefreshControl.addAction(
-            UIAction { [weak self] _ in self?.loadOlderHistoryRequested?() },
+            UIAction { [weak self] _ in
+                self?.olderHistoryLoadTask = Task { [weak self] in
+                    await self?.loadOlderHistoryRequested?()
+                }
+            },
             for: .valueChanged
         )
     }

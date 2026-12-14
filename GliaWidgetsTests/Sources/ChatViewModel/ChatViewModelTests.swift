@@ -313,12 +313,8 @@ class ChatViewModelTests: XCTestCase {
 
         // When
         viewModel.update(for: .engaged(nil))
+        await viewModel.updateFollowUp(for: .engaged(nil))
 
-        // Then
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            calls == [.fetchSiteConfigurations]
-        }
         XCTAssertEqual(calls, [.fetchSiteConfigurations])
 	}
 
@@ -1083,11 +1079,8 @@ class ChatViewModelTests: XCTestCase {
             }
         }
         interactor.state = .enqueueing(.audioCall)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            calls == [.showLiveObservationAlert]
-        }
         XCTAssertEqual(calls, [.showLiveObservationAlert])
     }
 
@@ -1120,16 +1113,10 @@ class ChatViewModelTests: XCTestCase {
         }
         await viewModel.start()
         interactor.state = .enqueueing(.audioCall)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        await waitUntil {
-            alertConfig != nil
-        }
         await alertConfig?.accepted()
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            interactor.state == .enqueued(.mock, .audioCall)
-        }
         XCTAssertEqual(interactor.state, .enqueued(.mock, .audioCall))
     }
 
@@ -1168,10 +1155,8 @@ class ChatViewModelTests: XCTestCase {
         }
         await viewModel.start()
         interactor.state = .enqueueing(.audioCall)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        await waitUntil {
-            alertConfig != nil
-        }
         await alertConfig?.declined()
 
         XCTAssertEqual(interactor.state, .ended(.byVisitor))
@@ -1266,10 +1251,8 @@ class ChatViewModelTests: XCTestCase {
         viewModel.setPendingMessagesForTesting(pendingMessages)
         XCTAssertEqual(pendingMessages, viewModel.getPendingMessageForTesting())
         viewModel.update(for: .engaged(.mock()))
+        await viewModel.updateFollowUp(for: .engaged(.mock()))
 
-        await waitUntil {
-            viewModel.getPendingMessageForTesting().isEmpty
-        }
         XCTAssertTrue(viewModel.getPendingMessageForTesting().isEmpty)
     }
 
@@ -1301,8 +1284,8 @@ class ChatViewModelTests: XCTestCase {
         )
         viewModel.setPendingMessagesForTesting([fileMessage])
         viewModel.update(for: .engaged(.mock()))
+        await viewModel.updateFollowUp(for: .engaged(.mock()))
 
-        await waitUntil { viewModel.getPendingMessageForTesting().isEmpty }
 
         XCTAssertEqual(sentFileIds.value, ["file-1"])
         XCTAssertTrue(viewModel.getPendingMessageForTesting().isEmpty)
@@ -1339,12 +1322,14 @@ class ChatViewModelTests: XCTestCase {
         let expectedOrder = pendingMessages.map(\.payload.messageId.rawValue)
         viewModel.setPendingMessagesForTesting(pendingMessages)
         viewModel.update(for: .engaged(.mock()))
+        let followUp = Task { await viewModel.updateFollowUp(for: .engaged(.mock())) }
 
+        // The first send is held open to check the second one has not started yet.
         await waitUntil { firstResponse.value != nil }
         XCTAssertEqual(sentMessageIds.value, [expectedOrder[0]])
 
         firstResponse.value?.resume(returning: .mock(id: expectedOrder[0]))
-        await waitUntil { viewModel.getPendingMessageForTesting().isEmpty }
+        await followUp.value
 
         XCTAssertEqual(sentMessageIds.value, expectedOrder)
     }
@@ -1542,7 +1527,8 @@ class ChatViewModelTests: XCTestCase {
         await viewModel.invokeSetTextAndSendMessage(text: "")
         interactor.setCurrentEngagement(.mock())
         viewModel.update(for: .engaged(nil))
-        await waitUntil { viewModel.getPendingMessageForTesting().isEmpty }
+        await viewModel.updateFollowUp(for: .engaged(nil))
+
 
         let fileBubbles = (viewModel.pendingSection.items + viewModel.messagesSection.items).filter {
             switch $0.kind {
@@ -1651,14 +1637,8 @@ class ChatViewModelTests: XCTestCase {
         XCTAssertEqual(calls, [.engagementActionShowAlertWithOperatorEndedEngagement])
         interactor.setEndedEngagement(.mock(actionOnEnd: .showSurvey))
         viewModel.interactorEvent(.stateChanged(.ended(.byOperator)))
+        await viewModel.interactorEventFollowUp(.stateChanged(.ended(.byOperator)))
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            calls == [
-                .engagementActionShowAlertWithOperatorEndedEngagement,
-                .engagementDelegateFinished
-            ]
-        }
         XCTAssertEqual(
             calls, [
                 .engagementActionShowAlertWithOperatorEndedEngagement,
@@ -1748,11 +1728,8 @@ class ChatViewModelTests: XCTestCase {
             }
         }
 
-        viewModel.event(.closeTapped)
-        /// Will be removed when AlertManager is refactored in MOB-4574
-        await waitUntil {
-            calls == [.engagementDelegateFinished]
-        }
+        await viewModel.navigationEvent(.closeTapped)
+
         XCTAssertEqual(calls, [.engagementDelegateFinished])
     }
 

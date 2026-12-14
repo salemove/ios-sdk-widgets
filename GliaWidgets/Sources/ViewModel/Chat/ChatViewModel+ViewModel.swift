@@ -10,7 +10,6 @@ extension ChatViewModel: ViewModel {
         case fileTapped(LocalFile)
         case chatScrolled(bottomReached: Bool)
         case linkTapped(URL)
-        case loadOlderHistoryRequested
     }
 
     enum AsyncEvent {
@@ -24,6 +23,7 @@ extension ChatViewModel: ViewModel {
         case retryMessageTapped(OutgoingMessage)
         case choiceOptionSelected(ChatChoiceCardOption, String)
         case downloadTapped(FileDownload)
+        case loadOlderHistoryRequested
     }
 
     enum Action {

@@ -17,8 +17,6 @@ final class OlderChatHistoryLoader {
     /// Bumped whenever the key is replaced from outside a load, so a load that was in flight
     /// meanwhile cannot prepend items or write back a key that no longer matches the history.
     private var generation = 0
-    /// The pull-to-load request started by `loadOlderItems`, so tests can wait for it.
-    private(set) var currentLoad: Task<Void, Never>?
 
     init(environment: Environment) {
         self.environment = environment
@@ -99,40 +97,36 @@ extension OlderChatHistoryLoader {
     ///   - knownMessageIds: Uppercased ids of the messages already shown, so they are not added again.
     ///   - makeItem: Builds the chat item for an older message, or returns `nil` to skip it.
     ///   - didPrependMessages: Called with the older messages that were not known before.
+    @MainActor
     func loadOlderItems(
         into section: Section<ChatItem>,
-        knownMessageIds: @escaping () -> Set<String>,
-        makeItem: @escaping (ChatMessage) -> ChatItem?,
-        didPrependMessages: @escaping ([ChatMessage]) -> Void = { _ in },
-        action: @escaping (ChatViewModel.Action) -> Void
-    ) {
+        knownMessageIds: () -> Set<String>,
+        makeItem: (ChatMessage) -> ChatItem?,
+        didPrependMessages: ([ChatMessage]) -> Void = { _ in },
+        action: (ChatViewModel.Action) -> Void
+    ) async {
         guard let request = startLoading() else { return }
         environment.openTelemetry.logger.i(.chatScreenHistoryLoading)
         action(.olderHistoryStateUpdated(canLoad: true, isLoading: true))
-        currentLoad = Task { @MainActor [weak self, weak section] in
-            guard let self else { return }
-            let outcome = await finishLoading(request)
-            guard let section else { return }
-            switch outcome {
-            case .superseded:
-                return
-            case .failed:
-                break
-            case let .loaded(messages):
-                environment.openTelemetry.logger.i(.chatScreenHistoryLoaded) {
-                    $0[.messageCount] = .string("\(messages.count)")
-                }
-                let known = knownMessageIds()
-                let olderMessages = messages.filter { !known.contains($0.id.uppercased()) }
-                didPrependMessages(olderMessages)
-                let items = olderMessages.compactMap(makeItem)
-                if !items.isEmpty {
-                    section.prepend(items)
-                    action(.prependRows(items.count, to: section.index))
-                }
+        switch await finishLoading(request) {
+        case .superseded:
+            return
+        case .failed:
+            break
+        case let .loaded(messages):
+            environment.openTelemetry.logger.i(.chatScreenHistoryLoaded) {
+                $0[.messageCount] = .string("\(messages.count)")
             }
-            action(.olderHistoryStateUpdated(canLoad: canLoad, isLoading: false))
+            let known = knownMessageIds()
+            let olderMessages = messages.filter { !known.contains($0.id.uppercased()) }
+            didPrependMessages(olderMessages)
+            let items = olderMessages.compactMap(makeItem)
+            if !items.isEmpty {
+                section.prepend(items)
+                action(.prependRows(items.count, to: section.index))
+            }
         }
+        action(.olderHistoryStateUpdated(canLoad: canLoad, isLoading: false))
     }
 }
 

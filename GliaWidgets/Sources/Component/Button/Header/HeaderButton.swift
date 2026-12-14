@@ -58,6 +58,13 @@ final class HeaderButton: UIButton {
     }
 
     @objc private func tapped() {
-        props.tap()
+        switch props.tap {
+        case let .sync(cmd):
+            cmd()
+        case let .async(asyncCmd):
+            Task {
+                await asyncCmd()
+            }
+        }
     }
 }

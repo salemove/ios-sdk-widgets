@@ -158,7 +158,6 @@ final class EngagementCoordinatorTests: XCTestCase {
         let surveyViewController = try XCTUnwrap(coordinator.gliaPresenter.topMostViewController as? Survey.ViewController)
 
         await surveyViewController.props.submit(surveyViewController.props)
-        await waitUntil { !warningLogMessages.isEmpty }
 
         XCTAssertEqual(submitCount, 1)
         XCTAssertEqual(alertLogMessages, [])

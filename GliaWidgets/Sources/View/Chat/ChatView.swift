@@ -27,7 +27,9 @@ class ChatView: EngagementView {
     var selectCustomCardOption: ((HtmlMetadata.Option, MessageRenderer.Message.Identifier) async -> Void)?
     var gvaButtonTapped: ((GvaOption) async -> Void)?
     var retryMessageTapped: ((OutgoingMessage) async -> Void)?
-    var loadOlderHistoryRequested: (() -> Void)?
+    var loadOlderHistoryRequested: (@MainActor () async -> Void)?
+    /// The load started by pulling the refresh control, so tests can wait for it.
+    var olderHistoryLoadTask: Task<Void, Never>?
     let olderHistoryRefreshControl = UIRefreshControl()
     lazy var secureMessagingTopBannerView = SecureMessagingTopBannerView(
         isExpanded: $isTopBannerExpanded,

@@ -22,7 +22,7 @@ extension ChatViewModel {
         fileUploadListModel.reportChange()
         isViewLoaded = transcript.isViewLoaded
         // Keep state of view-model in sync with Interactor.
-        interactorEvent(.stateChanged(interactor.state))
+        receive(.stateChanged(interactor.state))
         action?(.scrollToBottom(animated: true))
         // Set view active, to avoid unread message button
         // to be shown.

@@ -29,6 +29,7 @@ final class SecureConversationsCoordinatorTests: XCTestCase {
         XCTAssertNotNil(viewController)
     }
 
+    @MainActor
     func test_startWelcomeLoadsAttachmentAvailability() async {
         let isSiteConfigurationFetched = LockIsolated(false)
         var environment = SecureConversations.Coordinator.Environment.mock
@@ -38,8 +39,9 @@ final class SecureConversationsCoordinatorTests: XCTestCase {
         }
         let coordinator = createCoordinator(environment: environment)
 
-        _ = coordinator.start()
-        await waitUntil { isSiteConfigurationFetched.value }
+        let viewController = coordinator.start() as? SecureConversations.WelcomeViewController
+        viewController?.loadViewIfNeeded()
+        await viewController?.viewDidLoadTask?.value
 
         XCTAssertTrue(isSiteConfigurationFetched.value)
     }

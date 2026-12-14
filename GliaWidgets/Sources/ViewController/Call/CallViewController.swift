@@ -26,15 +26,15 @@ final class CallViewController: EngagementViewController {
         let view = viewFactory.makeCallView(
             endCmd: .init { [weak self] in
                 self?.logButtonClicked(.end)
-                self?.viewModel.event(.closeTapped)
+                await self?.viewModel.navigationEvent(.closeTapped)
             },
             closeCmd: .init { [weak self] in
                 self?.logButtonClicked(.close)
-                self?.viewModel.event(.closeTapped)
+                await self?.viewModel.navigationEvent(.closeTapped)
             },
             backCmd: .init { [weak self] in
                 self?.logButtonClicked(.back)
-                self?.viewModel.event(.backTapped)
+                await self?.viewModel.navigationEvent(.backTapped)
             }
         )
         self.view = view

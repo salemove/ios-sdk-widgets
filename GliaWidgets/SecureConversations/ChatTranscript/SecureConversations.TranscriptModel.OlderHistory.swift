@@ -10,8 +10,9 @@ extension SecureConversations.TranscriptModel {
         action?(.olderHistoryStateUpdated(canLoad: olderHistoryLoader.canLoad, isLoading: false))
     }
 
-    func loadOlderHistory() {
-        olderHistoryLoader.loadOlderItems(
+    @MainActor
+    func loadOlderHistory() async {
+        await olderHistoryLoader.loadOlderItems(
             into: historySection,
             knownMessageIds: { [weak self] in
                 guard let self else { return [] }
