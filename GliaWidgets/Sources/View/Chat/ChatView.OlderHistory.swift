@@ -5,7 +5,7 @@ extension ChatView {
         olderHistoryRefreshControl.tintColor = style.olderMessagesIndicatorColor
         olderHistoryRefreshControl.addAction(
             UIAction { [weak self] _ in
-                self?.olderHistoryLoadTask = Task { [weak self] in
+                self?.olderHistoryLoadTask = Task { @MainActor [weak self] in
                     await self?.loadOlderHistoryRequested?()
                 }
             },

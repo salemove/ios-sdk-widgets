@@ -41,7 +41,7 @@ extension SecureConversations {
 
         override func viewDidLoad() {
             super.viewDidLoad()
-            viewDidLoadTask = Task { [viewModel] in
+            viewDidLoadTask = Task { @MainActor [viewModel] in
                 await viewModel.start()
             }
         }

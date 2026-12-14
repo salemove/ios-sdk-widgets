@@ -41,7 +41,7 @@ final class ChatViewController: EngagementViewController, PopoverPresenter {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        viewDidLoadTask = Task { [weak self] in
+        viewDidLoadTask = Task { @MainActor [weak self] in
             await self?.viewModel.asyncEvent(.viewDidLoad)
         }
     }
