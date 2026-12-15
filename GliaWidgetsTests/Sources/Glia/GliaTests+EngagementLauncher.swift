@@ -24,7 +24,7 @@ extension GliaTests {
         )
 
         // The launch is deferred until the pending status is resolved.
-        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startChat()
@@ -41,7 +41,7 @@ extension GliaTests {
         )
         
         // The launch is deferred until the pending status is resolved.
-        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         let engagementLauncher = try sdk.getEngagementLauncher()
         
         try engagementLauncher.startAudioCall()
@@ -58,7 +58,7 @@ extension GliaTests {
         )
 
         // The launch is deferred until the pending status is resolved.
-        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startVideoCall()
@@ -76,7 +76,7 @@ extension GliaTests {
         sdk.environment.isAuthenticated = { true }
 
         // The launch is deferred until the pending status is resolved.
-        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startSecureMessaging()

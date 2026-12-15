@@ -807,7 +807,8 @@ final class GliaTests: XCTestCase {
             theme: .mock()
         )
 
-        await waitUntil { sdk.pendingInteraction?.hasPendingInteraction == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        await sdk.pendingInteraction?.unreadMessageCountTask?.value
         XCTAssertTrue(try XCTUnwrap(sdk.pendingInteraction).hasPendingInteraction)
     }
 
@@ -843,7 +844,8 @@ final class GliaTests: XCTestCase {
             theme: .mock()
         )
 
-        await waitUntil { sdk.pendingInteraction?.hasPendingInteraction == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        await sdk.pendingInteraction?.unreadMessageCountTask?.value
         XCTAssertTrue(try XCTUnwrap(sdk.pendingInteraction).hasPendingInteraction)
     }
 

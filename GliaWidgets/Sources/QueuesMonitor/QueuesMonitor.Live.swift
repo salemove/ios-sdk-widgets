@@ -16,7 +16,8 @@ final class QueuesMonitor {
         _observedQueues.value
     }
 
-    private var queueUpdatesTask: Task<Void, Never>?
+    /// Reads the queue updates stream until it ends. Readable so tests can wait for it.
+    private(set) var queueUpdatesTask: Task<Void, Never>?
     private var monitoringRequestId = UUID()
     private var _observedQueues: LockIsolated<[Queue]> = .init([])
 

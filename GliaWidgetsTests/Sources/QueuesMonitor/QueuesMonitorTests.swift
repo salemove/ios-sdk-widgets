@@ -74,7 +74,7 @@ class QueuesMonitorTests: XCTestCase {
             .store(in: &cancellables)
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [mockQueueId])
-        await waitUntil { updateCount == 2 }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertEqual(receivedQueues, expectedObservedQueues)
         XCTAssertEqual(envCalls, [.getQueues, .queueUpdatesStream])
@@ -116,7 +116,7 @@ class QueuesMonitorTests: XCTestCase {
             .store(in: &cancellables)
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: ["1"])
-        await waitUntil { updateCount == 2 }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertEqual(receivedQueues, expectedObservedQueues)
         XCTAssertEqual(envCalls, [.getQueues, .queueUpdatesStream])
@@ -195,7 +195,7 @@ class QueuesMonitorTests: XCTestCase {
             .store(in: &cancellables)
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [mockQueueId])
-        await waitUntil { receivedUpdatedQueue != nil }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertEqual(receivedQueues, [expectedUpdatedQueue])
         XCTAssertEqual(receivedUpdatedQueue?.status, .open)
@@ -230,6 +230,10 @@ class QueuesMonitorTests: XCTestCase {
                     firstStreamCancelled.fulfill()
                 }
                 continuation.yield(expectedUpdatedQueue)
+                // The first stream stays open so the second request has to cancel it.
+                if !isFirstSubscription {
+                    continuation.finish()
+                }
             }
         }
 
@@ -252,7 +256,7 @@ class QueuesMonitorTests: XCTestCase {
         receivedQueues = nil
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [mockQueueId])
         await fulfillment(of: [firstStreamCancelled], timeout: 1)
-        await waitUntil { receivedQueues == [expectedUpdatedQueue] }
+        await monitor.queueUpdatesTask?.value
         XCTAssertEqual(receivedQueues, [expectedUpdatedQueue])
         XCTAssertEqual(receivedUpdatedQueue?.status, .open)
         XCTAssertEqual(
@@ -293,7 +297,7 @@ class QueuesMonitorTests: XCTestCase {
             .store(in: &cancellables)
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [UUID().uuidString])
-        await waitUntil { receivedError != nil }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertEqual(receivedError, expectedError)
         XCTAssertEqual(envCalls, [.getQueues, .queueUpdatesStream])
@@ -327,7 +331,7 @@ class QueuesMonitorTests: XCTestCase {
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [mockQueueId])
         await fulfillment(of: [streamFailed], timeout: 1)
-        await waitUntil { receivedWarning != nil }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertFalse(receivedStates.contains { state in
             if case .failed = state { return true }
@@ -403,8 +407,6 @@ class QueuesMonitorTests: XCTestCase {
         }
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: ["1"])
-        await waitUntil { envCalls.contains(.queueUpdatesStream) }
-
         await monitor.stopMonitoring()
         await fulfillment(of: [streamCancelled], timeout: 1)
 
@@ -443,7 +445,7 @@ class QueuesMonitorTests: XCTestCase {
             .store(in: &cancellables)
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [mockQueueId])
-        await waitUntil { receivedQueues != nil }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertEqual(envCalls, [.getQueues, .queueUpdatesStream])
         XCTAssertEqual(receivedQueues?.count, 1)
@@ -485,7 +487,7 @@ class QueuesMonitorTests: XCTestCase {
             .store(in: &cancellables)
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [mockQueueId])
-        await waitUntil { receivedQueues != nil }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertEqual(envCalls, [.getQueues, .queueUpdatesStream])
         XCTAssertEqual(receivedQueues?.count, 1)
@@ -526,7 +528,7 @@ class QueuesMonitorTests: XCTestCase {
             .store(in: &cancellables)
 
         _ = try await monitor.fetchAndMonitorQueues(queuesIds: [knownQueueId])
-        await waitUntil { receivedQueues?.count == 2 }
+        await monitor.queueUpdatesTask?.value
 
         XCTAssertEqual(envCalls, [.getQueues, .queueUpdatesStream])
         XCTAssertEqual(receivedQueues?.count, 2)

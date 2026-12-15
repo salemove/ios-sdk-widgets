@@ -172,6 +172,8 @@ private extension GliaTests {
         let sdk = Glia(environment: environment)
         sdk.queuesMonitor = .mock()
         try await sdk.configure(with: .mock(), theme: .mock())
+        // A launch right after `configure` is deferred until the pending status is resolved.
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         return sdk
     }
 }
