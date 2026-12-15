@@ -11,7 +11,7 @@ extension CallVisualizer {
                 .maxSize()
                 // The card is centered in the whole container and only
                 // the horizontal safe area is respected, as with UIKit layout.
-                .ignoresSafeArea(.all, edges: .vertical)
+                .ignoresSafeArea(edges: .vertical)
         }
     }
 }
@@ -31,24 +31,24 @@ private extension CallVisualizer.VisitorCodeView {
                     cardContent()
                 }
             )
-            .background(gradientBackground(style.backgroundColor))
+            // UIKit draws `ColorType` gradients from left to right.
+            .background(Background(style.backgroundColor, startPoint: .leading, endPoint: .trailing))
             .cornerRadius(style.cornerRadius)
             .overlay(
                 RoundedRectangle(cornerRadius: style.cornerRadius)
                     .stroke(style.borderColor.swiftUIColor(), lineWidth: style.borderWidth)
             )
-        .overlay(alignment: .bottomTrailing) {
-            if !model.isEmbedded {
-                closeButton()
+            .overlay(alignment: .bottomTrailing) {
+                if !model.isEmbedded {
+                    closeButton()
+                }
             }
-        }
-        .shadow(
-            color: .black.opacity(model.isEmbedded ? 0 : 0.16),
-            radius: 24,
-            x: 0,
-            y: 8
-        )
-        .accessibilityElement(children: .contain)
+            .shadow(
+                color: .black.opacity(model.isEmbedded ? 0 : 0.16),
+                radius: 24,
+                x: 0,
+                y: 8
+            )
     }
 
     @ViewBuilder
@@ -62,19 +62,12 @@ private extension CallVisualizer.VisitorCodeView {
         .maxWidth()
     }
 
-    // UIKit draws `ColorType` gradients from left to right.
-    func gradientBackground(_ colorType: ColorType) -> Background {
-        Background(colorType, startPoint: .leading, endPoint: .trailing)
-    }
-
     @ViewBuilder
     func titleView() -> some View {
         Text(model.title)
             .setFont(style.titleFont, textStyle: style.titleTextStyle)
             .setColor(style.titleColor)
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .maxWidth()
             .migrationAccessibilityIdentifier(model.titleAccessibilityIdentifier)
             .migrationAccessibilityHint(model.titleAccessibilityHint)
     }
@@ -99,7 +92,6 @@ private extension CallVisualizer.VisitorCodeView {
                     .migrationAccessibilityIdentifier("visitor_code_number_slot_at_index_\(index)")
             }
         }
-        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
@@ -113,9 +105,8 @@ private extension CallVisualizer.VisitorCodeView {
                 .setFont(buttonStyle.titleFont, textStyle: buttonStyle.textStyle)
                 .setColor(buttonStyle.titleColor)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(gradientBackground(buttonStyle.backgroundColor))
+                .background(Background(buttonStyle.backgroundColor, startPoint: .leading, endPoint: .trailing))
                 .cornerRadius(buttonStyle.cornerRaidus ?? 0)
                 .overlay(
                     RoundedRectangle(cornerRadius: buttonStyle.cornerRaidus ?? 0)
@@ -165,7 +156,6 @@ private extension CallVisualizer.VisitorCodeView {
         )
         // Shrinks the text at large Dynamic Type sizes instead of truncating it.
         .minimumScaleFactor(0.5)
-        .maxWidth()
         .accessibilityElement(children: .combine)
         .opacity(model.isPoweredByShown ? 1 : 0)
         .migrationAccessibilityHidden(!model.isPoweredByShown)
@@ -186,7 +176,6 @@ private extension CallVisualizer.VisitorCodeView {
                     .linear(duration: 1).repeatForever(autoreverses: false),
                     value: isSpinning
                 )
-                .maxWidth()
                 .migrationAccessibilityHidden(true)
                 .onAppear { isSpinning = true }
         }
