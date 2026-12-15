@@ -13,6 +13,16 @@ extension SecureConversations.WelcomeViewSwiftUI {
         func updateUIView(_ uiView: FileUploadListContainerView, context: Context) {
             uiView.props = props
         }
+
+        @available(iOS 16.0, *)
+        func sizeThatFits(
+            _ proposal: ProposedViewSize,
+            uiView: FileUploadListContainerView,
+            context: Context
+        ) -> CGSize? {
+            guard let width = proposal.width, width > 0, width.isFinite else { return nil }
+            return CGSize(width: width, height: uiView.height(fittingWidth: width))
+        }
     }
 
     /// The list sizes itself with an internal height constraint, which SwiftUI does not read.
@@ -27,6 +37,7 @@ extension SecureConversations.WelcomeViewSwiftUI {
         }
 
         private let listView: SecureConversations.FileUploadListView
+        private var reportedHeight: CGFloat = 0
 
         init(environment: SecureConversations.FileUploadListView.Environment) {
             listView = .init(environment: environment)
@@ -48,17 +59,33 @@ extension SecureConversations.WelcomeViewSwiftUI {
         }
 
         override var intrinsicContentSize: CGSize {
-            CGSize(width: UIView.noIntrinsicMetric, height: listHeight)
+            reportedHeight = listHeight
+            return CGSize(width: UIView.noIntrinsicMetric, height: listHeight)
         }
 
         // Rows wrap their text once they know their width, so the height
         // the list computed while rendering props can be out of date here.
         override func layoutSubviews() {
             super.layoutSubviews()
-            let heightBeforeUpdate = listHeight
             listView.updateHeight()
-            if listHeight != heightBeforeUpdate {
+            if listHeight != reportedHeight {
                 invalidateIntrinsicContentSize()
+            }
+        }
+
+        func height(fittingWidth width: CGFloat) -> CGFloat {
+            if bounds.width != width {
+                bounds.size.width = width
+            }
+            layoutIfNeeded()
+            listView.updateHeight()
+            return listHeight
+        }
+
+        override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+            super.traitCollectionDidChange(previousTraitCollection)
+            if traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory {
+                setNeedsLayout()
             }
         }
 
