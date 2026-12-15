@@ -1,7 +1,7 @@
-import UIKit
+import SwiftUI
 
 extension Survey {
-    final class ButtonView: BaseView {
+    struct ButtonView: SwiftUI.View {
         enum State {
             case active, highlighted, selected
         }
@@ -26,139 +26,40 @@ extension Survey {
             }
         }
 
-        let value = UILabel().makeView {
-            $0.textAlignment = .center
-            $0.clipsToBounds = true
+        let props: Props
+        let style: Theme.SurveyStyle.OptionButton
+        let minWidth: CGFloat
+        let minHeight: CGFloat
+
+        var body: some SwiftUI.View {
+            SwiftUI.Button(action: props.onSelection) {
+                Text(props.title)
+                    .setTextStyle(textStyle)
+                    .lineLimit(1)
+                    .padding(16)
+                    .frame(minWidth: minWidth, minHeight: minHeight)
+                    .frame(maxHeight: .infinity)
+                    .applyLayer(layerStyle)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(Survey.PlainButtonStyle())
+            .migrationAccessibilityLabel(props.accessibility.label)
         }
 
-        var props: Props { didSet { render() } }
-
-        init(
-            props: Props = .init(title: "", state: .active, onSelection: {}),
-            style: Theme.SurveyStyle.OptionButton
-        ) {
-            self.props = props
-            self.style = style
-            super.init()
-        }
-
-        required init() {
-            fatalError("init() has not been implemented")
-        }
-
-        override func setup() {
-            super.setup()
-
-            addSubview(value)
-            let gesture = UITapGestureRecognizer(target: self, action: #selector(tapGestureAction))
-            addGestureRecognizer(gesture)
-
-            render()
-            isAccessibilityElement = true
-            accessibilityTraits = .button
-
-            setFontScalingEnabled(
-                style.accessibility.isFontScalingEnabled,
-                for: value
-            )
-        }
-
-        override func defineLayout() {
-            super.defineLayout()
-            NSLayoutConstraint.activate([
-                value.topAnchor.constraint(equalTo: topAnchor, constant: 16),
-                value.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-                value.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-                value.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16)
-            ])
-        }
-
-        func render() {
-            value.text = props.title
-            updateUi()
-        }
-
-        func updateUi() {
-            accessibilityLabel = props.accessibility.label
+        private var textStyle: Theme.Text {
             switch props.state {
-            case .active:
-                updateActiveState()
-            case .highlighted:
-                updateHighlightedState()
-            case .selected:
-                updateSelectedState()
+            case .active: return style.normalText
+            case .highlighted: return style.highlightedText
+            case .selected: return style.selectedText
             }
         }
 
-        func updateActiveState() {
-            layer.cornerRadius = style.normalLayer.cornerRadius
-            layer.borderWidth = style.normalLayer.borderWidth
-            layer.borderColor = style.normalLayer.borderColor
-            value.textColor = .init(hex: style.normalText.color)
-            value.font = style.normalText.font
-            if let hex = style.normalLayer.background {
-                switch hex {
-                case .fill(let color):
-                    backgroundColor = color
-                case .gradient(let colors):
-                    makeGradientBackground(
-                        colors: colors,
-                        cornerRadius: style.normalLayer.cornerRadius
-                    )
-                }
-            } else {
-                backgroundColor = .clear
+        private var layerStyle: Theme.Layer {
+            switch props.state {
+            case .active: return style.normalLayer
+            case .highlighted: return style.highlightedLayer
+            case .selected: return style.selectedLayer
             }
-        }
-
-        func updateSelectedState() {
-            layer.cornerRadius = style.selectedLayer.cornerRadius
-            layer.borderWidth = style.selectedLayer.borderWidth
-            layer.borderColor = style.selectedLayer.borderColor
-            value.textColor = .init(hex: style.selectedText.color)
-            value.font = style.selectedText.font
-            if let hex = style.selectedLayer.background {
-                switch hex {
-                case .fill(let color):
-                    backgroundColor = color
-                case .gradient(let colors):
-                    makeGradientBackground(
-                        colors: colors,
-                        cornerRadius: style.selectedLayer.cornerRadius
-                    )
-                }
-            } else {
-                backgroundColor = .clear
-            }
-        }
-
-        func updateHighlightedState() {
-            layer.cornerRadius = style.highlightedLayer.cornerRadius
-            layer.borderWidth = style.highlightedLayer.borderWidth
-            layer.borderColor = style.highlightedLayer.borderColor
-            value.textColor = .init(hex: style.highlightedText.color)
-            value.font = style.highlightedText.font
-            if let hex = style.highlightedLayer.background {
-                switch hex {
-                case .fill(let color):
-                    backgroundColor = color
-                case .gradient(let colors):
-                    makeGradientBackground(
-                        colors: colors,
-                        cornerRadius: style.highlightedLayer.cornerRadius
-                    )
-                }
-            } else {
-                backgroundColor = .clear
-            }
-        }
-
-        // MARK: - Private
-
-        private let style: Theme.SurveyStyle.OptionButton
-
-        @objc private func tapGestureAction(sender: UITapGestureRecognizer) {
-            props.onSelection()
         }
     }
 }

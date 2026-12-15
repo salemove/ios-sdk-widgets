@@ -1,97 +1,65 @@
 @_spi(GliaWidgets) internal import GliaCoreSDK
-import UIKit
+import SwiftUI
 
 extension Survey {
-    final class InputQuestionView: BaseView {
-        var props: Props {
-            didSet { render() }
+    struct InputQuestionView: SwiftUI.View {
+        let props: Props
+        let style: Theme.SurveyStyle.InputQuestion
+        let focusedQuestionId: FocusState<String?>.Binding
+
+        var body: some SwiftUI.View {
+            VStack(spacing: 16) {
+                QuestionTitleView(
+                    title: props.title,
+                    isRequired: props.isRequired,
+                    accessibilityValue: props.accessibility.titleValue,
+                    style: style.title
+                )
+                textEditor
+                if props.showValidationError {
+                    ValidationErrorView(style: style.error)
+                }
+            }
         }
 
-        // MARK: - UI components
-
-        let title = UILabel().make {
-            $0.numberOfLines = 0
-        }
-        lazy var textView = PlaceholderTextView(
-            style: .init(
-                text: style.option.normalText,
-                placeholder: style.placeholder,
-                accessibility: .init(isFontScalingEnabled: style.accessibility.isFontScalingEnabled)
+        private var textEditor: some SwiftUI.View {
+            TextEditor(
+                text: .init(
+                    get: { props.value },
+                    set: { props.textDidChange($0) }
+                )
             )
-        ).make { $0.clipsToBounds = true }
-        lazy var validationError = ValidationErrorView(style: style.error)
-        lazy var contentStack = UIStackView.make(.vertical, spacing: 16)(
-            title,
-            textView,
-            validationError
-        )
-
-        init(
-            props: Props,
-            style: Theme.SurveyStyle.InputQuestion
-        ) {
-            self.props = props
-            self.style = style
-            super.init()
+            .focused(focusedQuestionId, equals: props.id)
+            .setTextStyle(textStyle)
+            .multilineTextAlignment(textStyle.alignment.textAlignment)
+            .hiddenScrollContentBackground()
+            .migrationAccessibilityHint(props.accessibility.fieldHint ?? "")
+            .overlay(placeholder, alignment: .topLeading)
+            .height(96)
+            .applyLayer(layerStyle)
         }
 
-        required init() {
-            fatalError("init() has not been implemented")
+        @ViewBuilder
+        private var placeholder: some SwiftUI.View {
+            if props.value.isEmpty {
+                Text(props.placeholder)
+                    .setTextStyle(style.placeholder)
+                    .multilineTextAlignment(style.placeholder.alignment.textAlignment)
+                    .maxWidth(alignment: style.placeholder.alignment.frameAlignment)
+                    .padding(.top, 4)
+                    .padding(.leading, 4)
+                    .padding(.trailing, 12)
+                    .allowsHitTesting(false)
+                    .migrationAccessibilityHidden(true)
+            }
         }
 
-        override func setup() {
-            super.setup()
-            addSubview(contentStack)
-            textView.delegate = self
-            render()
+        private var isFocused: Bool {
+            focusedQuestionId.wrappedValue == props.id
         }
 
-        override func defineLayout() {
-            super.defineLayout()
-            NSLayoutConstraint.activate([
-                contentStack.topAnchor.constraint(equalTo: topAnchor),
-                contentStack.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
-                contentStack.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
-                contentStack.bottomAnchor.constraint(equalTo: bottomAnchor),
-                textView.heightAnchor.constraint(equalToConstant: 96)
-            ])
-        }
-
-        func render() {
-            setFontScalingEnabled(
-                style.accessibility.isFontScalingEnabled,
-                for: title
-            )
-            title.attributedText = .withRequiredSymbol(
-                foregroundColor: .init(hex: style.title.color),
-                font: style.title.font,
-                isRequired: props.isRequired,
-                text: props.title
-            )
-
-            title.textAlignment = style.title.alignment
-            title.accessibilityLabel = props.title
-            title.accessibilityValue = props.accessibility.titleValue
-            textView.accessibilityHint = props.accessibility.fieldHint
-
-            textView.text = props.value
-            textView.placeholder = props.placeholder
-            validationError.isHidden = !props.showValidationError
-
-            let layerStyle = layerStyle()
-            renderLayerStyle(layerStyle)
-
-            let textStyle = textStyle()
-            renderTextStyle(textStyle)
-
-            setFontScalingEnabled(
-                style.accessibility.isFontScalingEnabled,
-                for: textView
-            )
-        }
-
-        func layerStyle() -> Theme.Layer {
-            if textView.isFirstResponder {
+        private var layerStyle: Theme.Layer {
+            if isFocused {
                 return style.option.selectedLayer
             } else if props.showValidationError {
                 return style.option.highlightedLayer
@@ -100,8 +68,8 @@ extension Survey {
             }
         }
 
-        func textStyle() -> Theme.Text {
-            if textView.isFirstResponder {
+        private var textStyle: Theme.Text {
+            if isFocused {
                 return style.option.selectedText
             } else if props.showValidationError {
                 return style.option.highlightedText
@@ -109,32 +77,17 @@ extension Survey {
                 return style.option.normalText
             }
         }
+    }
+}
 
-        func renderLayerStyle(_ layer: Theme.Layer) {
-            textView.layer.cornerRadius = layer.cornerRadius
-            textView.layer.borderColor = layer.borderColor
-            textView.layer.borderWidth = layer.borderWidth
-            layer.background.unwrap { colorType in
-                switch colorType {
-                case .fill(let color):
-                    textView.backgroundColor = color
-                case .gradient(let colors):
-                    textView.layer.insertSublayer(makeGradientBackground(colors: colors), at: 0)
-                }
-            }
+private extension SwiftUI.View {
+    @ViewBuilder
+    func hiddenScrollContentBackground() -> some SwiftUI.View {
+        if #available(iOS 16.0, *) {
+            scrollContentBackground(.hidden)
+        } else {
+            self
         }
-
-        func renderTextStyle(_ text: Theme.Text) {
-            textView.applyStyle(.init(
-                text: text,
-                placeholder: style.placeholder,
-                accessibility: .init(isFontScalingEnabled: style.accessibility.isFontScalingEnabled)
-            ))
-        }
-
-        // MARK: - Private
-
-        private let style: Theme.SurveyStyle.InputQuestion
     }
 }
 
@@ -176,20 +129,5 @@ extension Survey.InputQuestionView {
             self.answerContainer = answerContainer
             self.accessibility = accessibility
         }
-    }
-}
-
-extension Survey.InputQuestionView: UITextViewDelegate {
-    func textViewDidChange(_ textView: UITextView) {
-        props.textDidChange(textView.text)
-    }
-
-    func textViewDidBeginEditing(_ textView: UITextView) {
-        renderLayerStyle(style.option.selectedLayer)
-        renderTextStyle(style.option.selectedText)
-    }
-
-    func textViewDidEndEditing(_ textView: UITextView) {
-        render()
     }
 }

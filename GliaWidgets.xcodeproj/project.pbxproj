@@ -373,7 +373,10 @@
 		7594098D298D38C2008B173A /* CallVisualizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7594097C298D38C2008B173A /* CallVisualizer.swift */; };
 		7594098F298D3929008B173A /* Glia.OpaqueAuthentication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7594098E298D3929008B173A /* Glia.OpaqueAuthentication.swift */; };
 		75AF8CEF27DAA819009EEE2C /* SurveyViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AF8CEE27DAA819009EEE2C /* SurveyViewController.swift */; };
-		75AF8CF127DBB1F9009EEE2C /* SurveyViewController.View.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AF8CF027DBB1F9009EEE2C /* SurveyViewController.View.swift */; };
+		5C0FFEE02F10000200A1B2C3 /* Survey.ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0FFEE02F10000100A1B2C3 /* Survey.ContentView.swift */; };
+		5C0FFEE02F10000400A1B2C3 /* Survey.ContentView.Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0FFEE02F10000300A1B2C3 /* Survey.ContentView.Model.swift */; };
+		5C0FFEE02F10000600A1B2C3 /* Survey.QuestionTitleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0FFEE02F10000500A1B2C3 /* Survey.QuestionTitleView.swift */; };
+		5C0FFEE02F10000800A1B2C3 /* Survey.ThemeModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0FFEE02F10000700A1B2C3 /* Survey.ThemeModifiers.swift */; };
 		75AF8D0427DBF07D009EEE2C /* Survey.ScaleQuestionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AF8D0327DBF07D009EEE2C /* Survey.ScaleQuestionView.swift */; };
 		75AF8D1027DFF4B3009EEE2C /* Survey.ValidationErrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AF8D0E27DE8305009EEE2C /* Survey.ValidationErrorView.swift */; };
 		75B7BD792A39D12B0060794D /* Button.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A60B0142567FC7000E53F53 /* Button.swift */; };
@@ -512,7 +515,6 @@
 		849648912EC723B500AD0C17 /* VideoCallViewModel+NetworkMonitoring.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849648902EC723B500AD0C17 /* VideoCallViewModel+NetworkMonitoring.swift */; };
 		8497C1E82E0952F300FE1F1F /* SingleChoiceQuestionViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8497C1E72E0952F300FE1F1F /* SingleChoiceQuestionViewTests.swift */; };
 		84A318A12869ECFC00CA1DE5 /* Unavailable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A318A02869ECFC00CA1DE5 /* Unavailable.swift */; };
-		84B21DF32E604E220048AB64 /* PlaceholderTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84B21DF22E604E220048AB64 /* PlaceholderTextView.swift */; };
 		84BCC3FA2EF4490B00C94AA7 /* CallViewModel+CallQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84BCC3F92EF4490B00C94AA7 /* CallViewModel+CallQuality.swift */; };
 		84BCC4032EF5AD4300C94AA7 /* VideoCallViewModel+CallQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84BCC4022EF5AD4300C94AA7 /* VideoCallViewModel+CallQuality.swift */; };
 		84C24CF82B8353A00089A388 /* ProcessInfoHandling.Interface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84C24CF72B8353A00089A388 /* ProcessInfoHandling.Interface.swift */; };
@@ -1522,7 +1524,10 @@
 		7594097C298D38C2008B173A /* CallVisualizer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CallVisualizer.swift; sourceTree = "<group>"; };
 		7594098E298D3929008B173A /* Glia.OpaqueAuthentication.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Glia.OpaqueAuthentication.swift; sourceTree = "<group>"; };
 		75AF8CEE27DAA819009EEE2C /* SurveyViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyViewController.swift; sourceTree = "<group>"; };
-		75AF8CF027DBB1F9009EEE2C /* SurveyViewController.View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyViewController.View.swift; sourceTree = "<group>"; };
+		5C0FFEE02F10000100A1B2C3 /* Survey.ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.ContentView.swift; sourceTree = "<group>"; };
+		5C0FFEE02F10000300A1B2C3 /* Survey.ContentView.Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.ContentView.Model.swift; sourceTree = "<group>"; };
+		5C0FFEE02F10000500A1B2C3 /* Survey.QuestionTitleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.QuestionTitleView.swift; sourceTree = "<group>"; };
+		5C0FFEE02F10000700A1B2C3 /* Survey.ThemeModifiers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.ThemeModifiers.swift; sourceTree = "<group>"; };
 		75AF8D0327DBF07D009EEE2C /* Survey.ScaleQuestionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.ScaleQuestionView.swift; sourceTree = "<group>"; };
 		75AF8D0827DD0DE1009EEE2C /* Survey.BooleanQuestionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.BooleanQuestionView.swift; sourceTree = "<group>"; };
 		75AF8D0A27DD1DD3009EEE2C /* Survey.SingleChoiceQuestionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.SingleChoiceQuestionView.swift; sourceTree = "<group>"; };
@@ -1667,7 +1672,6 @@
 		849648902EC723B500AD0C17 /* VideoCallViewModel+NetworkMonitoring.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoCallViewModel+NetworkMonitoring.swift"; sourceTree = "<group>"; };
 		8497C1E72E0952F300FE1F1F /* SingleChoiceQuestionViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleChoiceQuestionViewTests.swift; sourceTree = "<group>"; };
 		84A318A02869ECFC00CA1DE5 /* Unavailable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Unavailable.swift; sourceTree = "<group>"; };
-		84B21DF22E604E220048AB64 /* PlaceholderTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceholderTextView.swift; sourceTree = "<group>"; };
 		84BCC3F92EF4490B00C94AA7 /* CallViewModel+CallQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CallViewModel+CallQuality.swift"; sourceTree = "<group>"; };
 		84BCC4022EF5AD4300C94AA7 /* VideoCallViewModel+CallQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoCallViewModel+CallQuality.swift"; sourceTree = "<group>"; };
 		84C24CF72B8353A00089A388 /* ProcessInfoHandling.Interface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessInfoHandling.Interface.swift; sourceTree = "<group>"; };
@@ -2933,7 +2937,6 @@
 		1A60AF6A25656C1E00E53F53 /* Component */ = {
 			isa = PBXGroup;
 			children = (
-				84B21DF12E604E0E0048AB64 /* PlaceholderTextView */,
 				C06A7580296EC841006B69A2 /* NumberSlot */,
 				EB2CBB0E27D89F6B004F178E /* OnHoldOverlay */,
 				1A4674A525E905960078FA1C /* AttachmentList */,
@@ -4226,8 +4229,11 @@
 				845876A02823FF21007AC3DF /* Mocks */,
 				75AF8D0227DBF069009EEE2C /* Components */,
 				75AF8CEE27DAA819009EEE2C /* SurveyViewController.swift */,
+				5C0FFEE02F10000100A1B2C3 /* Survey.ContentView.swift */,
+				5C0FFEE02F10000300A1B2C3 /* Survey.ContentView.Model.swift */,
+				5C0FFEE02F10000500A1B2C3 /* Survey.QuestionTitleView.swift */,
+				5C0FFEE02F10000700A1B2C3 /* Survey.ThemeModifiers.swift */,
 				C0D6CA502C19BB5600D4709B /* SurveyViewController.Environment.swift */,
-				75AF8CF027DBB1F9009EEE2C /* SurveyViewController.View.swift */,
 				75F58EE027E7D5300065BA2D /* Survey.ViewController.Props.swift */,
 				7529F2B327E1D503004D3581 /* Survey.swift */,
 				75AF8D0E27DE8305009EEE2C /* Survey.ValidationErrorView.swift */,
@@ -4692,14 +4698,6 @@
 				8497C1E72E0952F300FE1F1F /* SingleChoiceQuestionViewTests.swift */,
 			);
 			path = SingleChoiceQuestionView;
-			sourceTree = "<group>";
-		};
-		84B21DF12E604E0E0048AB64 /* PlaceholderTextView */ = {
-			isa = PBXGroup;
-			children = (
-				84B21DF22E604E220048AB64 /* PlaceholderTextView.swift */,
-			);
-			path = PlaceholderTextView;
 			sourceTree = "<group>";
 		};
 		84C24CF62B8353840089A388 /* ProcessInfoHandling */ = {
@@ -6327,6 +6325,10 @@
 				C0E948092AB1D6AB00890026 /* HeaderSwiftUI.swift in Sources */,
 				AF39330B29B2A6A00008B60D /* ChatViewModel.SecureConverstaions.swift in Sources */,
 				75AF8CEF27DAA819009EEE2C /* SurveyViewController.swift in Sources */,
+				5C0FFEE02F10000200A1B2C3 /* Survey.ContentView.swift in Sources */,
+				5C0FFEE02F10000400A1B2C3 /* Survey.ContentView.Model.swift in Sources */,
+				5C0FFEE02F10000600A1B2C3 /* Survey.QuestionTitleView.swift in Sources */,
+				5C0FFEE02F10000800A1B2C3 /* Survey.ThemeModifiers.swift in Sources */,
 				215A25902CA44D8A0013023E /* Glia+EngagementLauncher.swift in Sources */,
 				AFF441252CD532C00088B1C5 /* ChatMessageEntryStateStyle.swift in Sources */,
 				1A60AF96256675C400E53F53 /* UIColor+Extensions.swift in Sources */,
@@ -6355,7 +6357,6 @@
 				C09046FC2B7E1107003C437C /* Theme.ChoiceCardStyle.Options.RemoteConfig.swift in Sources */,
 				C0D6CA592C19BE9D00D4709B /* FilePickerController.Envrionment.swift in Sources */,
 				7594093F298D376B008B173A /* RemoteConfiguration+Chat.swift in Sources */,
-				84B21DF32E604E220048AB64 /* PlaceholderTextView.swift in Sources */,
 				C09047232B7E1B7F003C437C /* GvaGalleryCardStyle.TextStyle.RemoteConfig.swift in Sources */,
 				9A3E1D9427B6C29C005634EB /* ChatEngagementFile.Mock.swift in Sources */,
 				210150782CC14E8200294BA4 /* QueuesMonitor.Environment.Mock.swift in Sources */,
@@ -6614,7 +6615,6 @@
 				8491AF272A8E3F6A00CC3E72 /* CGColor+Extensions.swift in Sources */,
 				C0175A252A66A431001FACDE /* GvaPersistentButtonOptionView.swift in Sources */,
 				AF10ED9129BF85C700E85309 /* UnreadMessageDividerStyle.swift in Sources */,
-				75AF8CF127DBB1F9009EEE2C /* SurveyViewController.View.swift in Sources */,
 				AF4E4A872CEBAEC700F09807 /* SecureMessagingBottomBannerViewStyle.Accessiblity.swift in Sources */,
 				C0D6CA512C19BB5600D4709B /* SurveyViewController.Environment.swift in Sources */,
 				9AA64E142811B91C00FA56FF /* FontScaling.swift in Sources */,
