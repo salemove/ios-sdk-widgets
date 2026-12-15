@@ -48,7 +48,7 @@ class VisitorCodeTests: XCTestCase {
     func test_if_timer_is_scheduled() {
         let viewController = UIViewController()
         let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
-            presentation: .alert(viewController)
+            presentation: .alert(.init(viewController))
         )
         viewModel.visitorCodeExpiresAt = .mock
         viewModel.viewState = .success(visitorCode: "123456")

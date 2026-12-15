@@ -36,6 +36,16 @@ extension SecureConversations {
             renderProps()
         }
 
+        /// The view model start triggered by `viewDidLoad`, so tests can wait for it.
+        private(set) var viewDidLoadTask: Task<Void, Never>?
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            viewDidLoadTask = Task { @MainActor [viewModel] in
+                await viewModel.start()
+            }
+        }
+
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             viewModel.event(.viewDidAppear)

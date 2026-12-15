@@ -51,9 +51,6 @@ public struct AlertConfiguration: Equatable {
     /// Configuration of the live observation aknwoledgement
     public var liveObservationConfirmation: ConfirmationAlertConfiguration
 
-    /// Configuration of expired access token error
-    public var expiredAccessTokenError: MessageAlertConfiguration
-
     /// Configuration of the current conversation leaving confirmation alert.
     public var leaveCurrentConversation: ConfirmationAlertConfiguration
 
@@ -99,7 +96,6 @@ public struct AlertConfiguration: Equatable {
         unavailableMessageCenterForBeingUnauthenticated: MessageAlertConfiguration,
         unsupportedGvaBroadcastError: MessageAlertConfiguration,
         liveObservationConfirmation: ConfirmationAlertConfiguration,
-        expiredAccessTokenError: MessageAlertConfiguration,
         leaveCurrentConversation: ConfirmationAlertConfiguration,
         pushNotificationsPermissions: ConfirmationAlertConfiguration
     ) {
@@ -120,7 +116,6 @@ public struct AlertConfiguration: Equatable {
         self.unavailableMessageCenterForBeingUnauthenticated = unavailableMessageCenterForBeingUnauthenticated
         self.unsupportedGvaBroadcastError = unsupportedGvaBroadcastError
         self.liveObservationConfirmation = liveObservationConfirmation
-        self.expiredAccessTokenError = expiredAccessTokenError
         self.leaveCurrentConversation = leaveCurrentConversation
         self.pushNotificationsPermissions = pushNotificationsPermissions
     }

@@ -110,11 +110,12 @@ class CallViewModel: EngagementViewModel, ViewModel {
         // Audio/Video engagement. That `call.end()` breaks the flow and SDK does not
         // handle `connected` state properly. So we need to skip handling `.ended` state
         // on the start of a new engagement.
-        switch interactor.state {
+        let stateOnStart = interactor.state
+        switch stateOnStart {
         case .ended:
             break
         default:
-            update(for: interactor.state)
+            update(for: stateOnStart)
         }
 
         // The call can start while the Call screen is minimized and its view is not loaded yet;
@@ -131,6 +132,8 @@ class CallViewModel: EngagementViewModel, ViewModel {
             showConnecting()
             answer(true, nil)
         }
+
+        await updateFollowUp(for: stateOnStart)
     }
 
     override func viewWillAppear() {
@@ -148,14 +151,18 @@ class CallViewModel: EngagementViewModel, ViewModel {
             action?(.queue)
         case .engaged:
             showConnecting()
-            Task {
-                await showSnackBarIfNeeded()
-            }
         case .ended:
             call.end()
         default:
             break
         }
+    }
+
+    @MainActor
+    override func updateFollowUp(for state: InteractorState) async {
+        await super.updateFollowUp(for: state)
+        guard case .engaged = state else { return }
+        await showSnackBarIfNeeded()
     }
 
     private func setVisitorOnHold(_ isOnHold: Bool) {
@@ -274,10 +281,10 @@ class CallViewModel: EngagementViewModel, ViewModel {
             call.updateAudioStream(with: stream)
         case .videoStreamAdded(let stream):
             call.updateVideoStream(with: stream)
-        case .audioStreamError:
-            engagementAction?(.showAlert(.microphoneSettings()))
-        case .videoStreamError:
-            engagementAction?(.showAlert(.cameraSettings()))
+        case let .audioStreamError(error):
+            engagementAction?(.showAlert(error.isMediaPermissionDenied ? .microphoneSettings() : .error(error: error)))
+        case let .videoStreamError(error):
+            engagementAction?(.showAlert(error.isMediaPermissionDenied ? .cameraSettings() : .error(error: error)))
         case .upgradeOffer(let offer, answer: let answer):
             offerMediaUpgrade(offer, answer: answer)
         case .updateOffer(let offer):
@@ -618,3 +625,11 @@ extension CallViewModel {
     }
 }
 #endif
+
+// Only a denied permission sends the visitor to Settings. Any other stream error, such as the
+// backend refusing the media connection, gets the generic error alert.
+private extension CoreSdkClient.SalemoveError {
+    var isMediaPermissionDenied: Bool {
+        error as? CoreSdkClient.MediaError == .permissionDenied
+    }
+}

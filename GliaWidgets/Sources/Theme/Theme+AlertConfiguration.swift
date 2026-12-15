@@ -121,11 +121,6 @@ extension Theme {
             message: nil
         )
 
-        let expiredAccessTokenError = MessageAlertConfiguration(
-            title: Localization.Ios.Alert.ExpiredAccessToken.title,
-            message: Localization.Ios.Alert.ExpiredAccessToken.message
-        )
-
         let liveObservationConfirmation = ConfirmationAlertConfiguration(
             title: Localization.Engagement.Confirm.title,
             message: Localization.Engagement.Confirm.message,
@@ -179,7 +174,6 @@ extension Theme {
             unavailableMessageCenterForBeingUnauthenticated: unavailableMessageCenterForBeingUnauthenticated,
             unsupportedGvaBroadcastError: unsupportedGvaBroadcastError,
             liveObservationConfirmation: liveObservationConfirmation,
-            expiredAccessTokenError: expiredAccessTokenError,
             leaveCurrentConversation: leaveCurrentConversation,
             pushNotificationsPermissions: pushNotificationsPermissions
         )

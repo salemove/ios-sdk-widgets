@@ -78,7 +78,7 @@ public final class CallVisualizer {
             // Once presenting, the handle is cleared so hiding dismisses the alert instead.
             guard let self, !Task.isCancelled else { return }
             self.pendingVisitorCodeAlertTask = nil
-            await self.coordinator.showVisitorCodeViewController(by: .alert(source))
+            await self.coordinator.showVisitorCodeViewController(by: .alert(.init(source)))
         }
     }
 
@@ -124,7 +124,7 @@ public final class CallVisualizer {
         environment.log.prefixed(Self.self).info("Show Visitor Code Dialog")
         Task {
             await coordinator.showVisitorCodeViewController(
-                by: .embedded(container, onEngagementAccepted: onEngagementAccepted)
+                by: .embedded(.init(container), onEngagementAccepted: onEngagementAccepted)
             )
         }
     }

@@ -25,7 +25,7 @@ extension CallVisualizer {
         }
 
         // MARK: - Private
-        private var visitorCodeCoordinator: VisitorCodeCoordinator?
+        private(set) var visitorCodeCoordinator: VisitorCodeCoordinator?
         private var videoCallCoordinator: VideoCallCoordinator?
         private var interactorSubscription: AnyCancellable?
         private(set) var activeInteractor: Interactor?
@@ -63,7 +63,7 @@ extension CallVisualizer.Coordinator {
                 self?.environment.log.prefixed(Self.self).info("Dismiss Visitor Code Dialog")
                 self?.environment.openTelemetry.logger.i(.visitorCodeClosed)
             case .engagementAccepted:
-                switch coordinator.presentation {
+                switch presentation {
                 case let .embedded(_, onEngagementAccepted: callback):
                     callback()
                 case .alert:
@@ -225,15 +225,14 @@ extension CallVisualizer.Coordinator {
 // MARK: - Ending engagement
 
 extension CallVisualizer.Coordinator {
-    func declineEngagement() {
-        Task { @MainActor [weak self] in
-            do {
-                try await self?.activeInteractor?.endEngagement()
-            } catch {
-                self?.environment.log.prefixed(Self.self).warning("Ending call visualizer engagement failed: \(error)")
-            }
-            self?.end()
+    @MainActor
+    func declineEngagement() async {
+        do {
+            try await activeInteractor?.endEngagement()
+        } catch {
+            environment.log.prefixed(Self.self).warning("Ending call visualizer engagement failed: \(error)")
         }
+        end()
     }
 
     func minimize() {
@@ -260,18 +259,36 @@ extension CallVisualizer.Coordinator {
         event: CallVisualizer.VisitorCodeCoordinator.DelegateEvent = .engagementAccepted,
         _ completion: (() -> Void)? = nil
     ) {
+        if isEmbeddedContainerReleased {
+            visitorCodeCoordinator = nil
+        }
         visitorCodeCoordinator?.delegate?(event)
         if let visitorCode = visitorCodeCoordinator?.codeViewController {
+            let isEmbedded = visitorCode.props.visitorCodeViewProps.viewType == .embedded
             // Don't dismiss embedded views when close is requested programmatically
-            if event == .closeRequested && visitorCode.props.visitorCodeViewProps.viewType == .embedded {
+            if event == .closeRequested && isEmbedded {
                 return
             }
             visitorCode.dismiss(animated: true, completion: completion)
+            // An embedded view stays on screen, so its coordinator is kept
+            // to refresh the visitor code until the next embedding replaces it.
+            // The delegate is dropped to notify about acceptance once per embedding.
+            guard !isEmbedded else {
+                visitorCodeCoordinator?.delegate = nil
+                return
+            }
             visitorCodeCoordinator = nil
             environment.openTelemetry.logger.i(.visitorCodeClosed)
         } else {
             completion?()
         }
+    }
+}
+
+private extension CallVisualizer.Coordinator {
+    var isEmbeddedContainerReleased: Bool {
+        guard case let .embedded(container, _) = visitorCodeCoordinator?.presentation else { return false }
+        return container.object == nil
     }
 }
 
@@ -298,7 +315,7 @@ private extension CallVisualizer.Coordinator {
                 },
                 declined: { [weak self] in
                     answer(false)
-                    self?.declineEngagement()
+                    await self?.declineEngagement()
                 }
             )
         )
@@ -312,7 +329,7 @@ private extension CallVisualizer.Coordinator {
             as: .error(
                 error: error,
                 dismissed: { [weak self] in
-                    self?.declineEngagement()
+                    await self?.declineEngagement()
                 }
             )
         )
@@ -388,7 +405,7 @@ private extension CallVisualizer.Coordinator {
             effect: .none,
             endButton: nil,
             backButton: nil,
-            closeButton: .init(tap: close, style: theme.chat.header.closeButton),
+            closeButton: .init(tap: .sync(close), style: theme.chat.header.closeButton),
             style: theme.chat.header
         )
 

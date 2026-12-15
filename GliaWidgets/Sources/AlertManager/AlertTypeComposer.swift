@@ -114,13 +114,6 @@ private extension AlertManager.AlertTypeComposer {
             default:
                 return unexpectedErrorAlertType(dismissed: dismissed)
             }
-        case let authenticationError as CoreSdkClient.Authentication.Error:
-            switch authenticationError {
-            case .expiredAccessToken:
-                return expiredAccessTokenAlertType(dismissed: dismissed)
-            default:
-                return unexpectedErrorAlertType(dismissed: dismissed)
-            }
         default:
             return unexpectedErrorAlertType(dismissed: dismissed)
         }
@@ -166,21 +159,6 @@ private extension AlertManager.AlertTypeComposer {
                 await dismissed?()
             }, onClose: {
                 logDialogClosed(dialog: .unexpectedError)
-            }
-        )
-    }
-
-    func expiredAccessTokenAlertType(dismissed: (@MainActor () async -> Void)? = nil) -> AlertType {
-        environment.log.prefixed(Self.self).info("Show authentication error Dialog")
-        logDialogShown(dialog: .unauthenticatedError)
-        return .criticalError(
-            conf: theme.alertConfiguration.expiredAccessTokenError,
-            accessibilityIdentifier: "alert_expired_access_token",
-            dismissed: {
-                logButtonClicked(button: .close, dialog: .unauthenticatedError)
-                await dismissed?()
-            }, onClose: {
-                logDialogClosed(dialog: .unauthenticatedError)
             }
         )
     }

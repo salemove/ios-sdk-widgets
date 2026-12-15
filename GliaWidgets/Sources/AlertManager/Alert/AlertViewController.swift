@@ -100,7 +100,6 @@ class AlertViewController: UIViewController, Replaceable {
         )
     }
 
-    // swiftlint:disable:next function_body_length
     private func makeAlertView() -> AlertView? {
         switch type {
         case let .message(conf, accessibilityIdentifier, dismissed, _):
@@ -149,12 +148,6 @@ class AlertViewController: UIViewController, Replaceable {
             /// this case to differenciate between alert types.
             return nil
         case let .view(conf, accessibilityIdentifier, dismissed, _):
-            return makeMessageAlertView(
-                with: conf,
-                accessibilityIdentifier: accessibilityIdentifier,
-                dismissed: dismissed
-            )
-        case let .criticalError(conf, accessibilityIdentifier, dismissed, _):
             return makeMessageAlertView(
                 with: conf,
                 accessibilityIdentifier: accessibilityIdentifier,

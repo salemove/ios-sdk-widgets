@@ -35,7 +35,7 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
 
         XCTAssertNoThrow(try engagementLauncher.startChat())
     }
@@ -76,7 +76,7 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueID"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueID")
         sdk.environment.coreSdk.getCurrentEngagement = { .mock(source: .callVisualizer) }
  
         try engagementLauncher.startChat()
@@ -109,7 +109,7 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         XCTAssertNoThrow(
             try engagementLauncher.startChat()
@@ -159,7 +159,7 @@ extension GliaTests {
             theme: theme
         )
         do {
-            let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+            let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
             try engagementLauncher.startChat()
         } catch {
             XCTFail("startEngagement unexpectedly failed with error \(error), but should succeed instead.")
@@ -212,8 +212,10 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
+        // The launch is deferred until the pending status is resolved.
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         do {
-            let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+            let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
             try engagementLauncher.startChat()
         } catch {
             XCTFail("startEngagement unexpectedly failed with error \(error), but should succeed instead.")
@@ -262,7 +264,7 @@ extension GliaTests {
             theme: .mock()
         )
         do {
-            let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+            let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
             try engagementLauncher.startChat()
         } catch {
             XCTFail("startEngagement unexpectedly failed with error \(error), but should succeed instead.")
@@ -311,7 +313,7 @@ extension GliaTests {
             theme: .mock()
         )
         do {
-            let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+            let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
             try engagementLauncher.startChat()
         } catch {
             XCTFail("startEngagement unexpectedly failed with error \(error), but should succeed instead.")
@@ -366,7 +368,7 @@ extension GliaTests {
             theme: theme
         )
         do {
-            let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+            let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
             try engagementLauncher.startChat()
         } catch {
             XCTFail("startEngagement unexpectedly failed with error \(error), but should succeed instead.")
@@ -416,7 +418,7 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
         try engagementLauncher.startChat()
 
         let configuredSdkTheme = resultingViewFactory?.theme
@@ -467,8 +469,9 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
-        await waitUntil { sdk.pendingInteraction?.hasPendingInteraction == true }
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        await sdk.pendingInteraction?.unreadMessageCountTask?.value
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
         try engagementLauncher.startChat()
 
         XCTAssertEqual(engagementLaunching.currentKind, .messaging(.chatTranscript))
@@ -507,7 +510,7 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
         try engagementLauncher.startChat()
 
         XCTAssertEqual(engagementLaunching.currentKind, engagementKind)
@@ -557,8 +560,9 @@ extension GliaTests {
             with: .mock(),
             theme: .mock()
         )
-        await waitUntil { sdk.pendingInteraction?.hasPendingInteraction == true }
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        await sdk.pendingInteraction?.unreadMessageCountTask?.value
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
         try engagementLauncher.startSecureMessaging()
 
         XCTAssertEqual(engagementLaunching.currentKind, .messaging(.chatTranscript))
@@ -568,12 +572,13 @@ extension GliaTests {
         let recorder = PendingStatusLaunchRecorder()
         let sdk = try await makeSdkWithUnresolvedPendingStatus(recorder)
 
-        try sdk.getEngagementLauncher(queueIds: ["queueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "queueId").startChat()
         recorder.scheduler.advance(by: .seconds(1))
         XCTAssertTrue(recorder.launchings.isEmpty)
 
         try XCTUnwrap(recorder.pendingStatus).yield(true)
-        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
+        try XCTUnwrap(recorder.pendingStatus).finish()
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         recorder.scheduler.advance()
         XCTAssertEqual(recorder.launchings, [.indirect(kind: .messaging(.chatTranscript), initialKind: .chat)])
 
@@ -586,7 +591,7 @@ extension GliaTests {
         let recorder = PendingStatusLaunchRecorder()
         let sdk = try await makeSdkWithUnresolvedPendingStatus(recorder)
 
-        try sdk.getEngagementLauncher(queueIds: ["queueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "queueId").startChat()
         recorder.scheduler.advance(by: .seconds(1))
         XCTAssertTrue(recorder.launchings.isEmpty)
 
@@ -595,7 +600,8 @@ extension GliaTests {
 
         // A status arriving after the timeout must not start a second engagement.
         try XCTUnwrap(recorder.pendingStatus).yield(true)
-        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
+        try XCTUnwrap(recorder.pendingStatus).finish()
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         recorder.scheduler.advance()
         XCTAssertEqual(recorder.launchings, [.direct(kind: .chat)])
     }
@@ -604,11 +610,11 @@ extension GliaTests {
         let recorder = PendingStatusLaunchRecorder()
         let sdk = try await makeSdkWithUnresolvedPendingStatus(recorder)
 
-        try sdk.getEngagementLauncher(queueIds: ["queueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "queueId").startChat()
         XCTAssertTrue(recorder.launchings.isEmpty)
 
         try XCTUnwrap(recorder.pendingStatus).finish(throwing: GliaError.internalError)
-        await waitUntil { sdk.pendingInteraction?.isPendingStatusResolved == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
         recorder.scheduler.advance()
         XCTAssertEqual(recorder.launchings, [.direct(kind: .chat)])
 
@@ -621,9 +627,10 @@ extension GliaTests {
         let recorder = PendingStatusLaunchRecorder()
         let sdk = try await makeSdkWithUnresolvedPendingStatus(recorder)
         try XCTUnwrap(recorder.pendingStatus).yield(true)
-        await waitUntil { sdk.pendingInteraction?.hasPendingInteraction == true }
+        try XCTUnwrap(recorder.pendingStatus).finish()
+        await sdk.pendingInteraction?.pendingStatusTask?.value
 
-        try sdk.getEngagementLauncher(queueIds: ["queueId"]).startChat()
+        try sdk.getEngagementLauncher(queueId: "queueId").startChat()
 
         // The scheduler has not advanced, so the launch did not wait for it.
         XCTAssertEqual(recorder.launchings, [.indirect(kind: .messaging(.chatTranscript), initialKind: .chat)])
@@ -670,7 +677,7 @@ extension GliaTests {
         let engagement = CoreSdkClient.Engagement.mock(media: .init(audio: .twoWay, video: nil))
         sdk.environment.coreSdk.getCurrentEngagement = { engagement }
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["queueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "queueId")
         try engagementLauncher.startChat()
         XCTAssertEqual(engagementLaunching.currentKind, .audioCall)
 

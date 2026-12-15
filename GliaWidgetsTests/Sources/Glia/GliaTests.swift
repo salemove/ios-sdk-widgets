@@ -105,6 +105,26 @@ final class GliaTests: XCTestCase {
     }
 
     @MainActor
+    func testSetTokenExpiredHandlerForwardsHandlerToCoreAuthentication() throws {
+        var storedHandlers: [CoreSdkClient.Authentication.TokenExpiredHandler?] = []
+        let coreAuthentication = CoreSdkClient.Authentication(storeTokenExpiredHandler: { storedHandlers.append($0) })
+        var gliaEnv = Glia.Environment.mock
+        gliaEnv.coreSdk.authentication = { _ in coreAuthentication }
+        let sdk = Glia(environment: gliaEnv)
+        var tokenExpirations = 0
+
+        let authentication = try sdk.authentication(with: .forbiddenDuringEngagement)
+        authentication.setTokenExpiredHandler { tokenExpirations += 1 }
+        storedHandlers.last??()
+        authentication.setTokenExpiredHandler(nil)
+
+        XCTAssertEqual(storedHandlers.count, 2)
+        XCTAssertNotNil(storedHandlers[0])
+        XCTAssertNil(storedHandlers[1])
+        XCTAssertEqual(tokenExpirations, 1)
+    }
+
+    @MainActor
     func testAuthenticationUsesMainThreadForOperationsAndCallbacks() async throws {
         let authentication = Glia.Authentication(
             authenticateWithIdToken: { _, _, callback in
@@ -120,7 +140,8 @@ final class GliaTests: XCTestCase {
                 XCTAssertTrue(Thread.isMainThread)
                 callback(.success(()))
             },
-            environment: .init(log: .mock)
+            environment: .init(log: .mock),
+            storeTokenExpiredHandler: { _ in }
         )
 
         try await Task.detached {
@@ -661,7 +682,7 @@ final class GliaTests: XCTestCase {
             configured.fulfill()
         }
         await fulfillment(of: [configured], timeout: 1)
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: ["mockedQueueId"])
+        let engagementLauncher = try sdk.getEngagementLauncher(queueId: "mockedQueueId")
         try engagementLauncher.startChat()
         weak var rootCoordinator = sdk.rootCoordinator
         XCTAssertNotNil(rootCoordinator)
@@ -786,7 +807,8 @@ final class GliaTests: XCTestCase {
             theme: .mock()
         )
 
-        await waitUntil { sdk.pendingInteraction?.hasPendingInteraction == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        await sdk.pendingInteraction?.unreadMessageCountTask?.value
         XCTAssertTrue(try XCTUnwrap(sdk.pendingInteraction).hasPendingInteraction)
     }
 
@@ -822,7 +844,8 @@ final class GliaTests: XCTestCase {
             theme: .mock()
         )
 
-        await waitUntil { sdk.pendingInteraction?.hasPendingInteraction == true }
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        await sdk.pendingInteraction?.unreadMessageCountTask?.value
         XCTAssertTrue(try XCTUnwrap(sdk.pendingInteraction).hasPendingInteraction)
     }
 

@@ -40,14 +40,15 @@ final class VideoCallTests: XCTestCase {
         var wasExecuted: Bool = false
         let headerProps: Header.Props = .mock(
             backButton: .init(
-                tap: .init { _ in
+                tap: .sync(.init { _ in
                     wasExecuted = true
-                },
+                }),
                 style: .mock()
             )
         )
 
-        headerProps.backButton?.tap()
+        guard case let .sync(tap) = headerProps.backButton?.tap else { return XCTFail("Expected sync action") }
+        tap()
         XCTAssertEqual(wasExecuted, true)
     }
 

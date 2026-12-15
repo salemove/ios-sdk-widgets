@@ -98,8 +98,8 @@ extension ViewController {
                 switch result {
                 case .success:
                     self.catchingError {
-                        self.entryWidget = try Glia.sharedInstance.getEntryWidget(queueIds: [self.queueId])
-                        self.engagementLauncher = try Glia.sharedInstance.getEngagementLauncher(queueIds: [self.queueId])
+                        self.entryWidget = try Glia.sharedInstance.getEntryWidget(queueId: self.queueId)
+                        self.engagementLauncher = try Glia.sharedInstance.getEngagementLauncher(queueId: self.queueId)
                     }
                     completionBlock("SDK has been configured")
                     completion?(.success(()))

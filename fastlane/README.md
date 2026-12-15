@@ -51,7 +51,7 @@ fastlane increment_project_version type:patch - increments 0.0.X
 [bundle exec] fastlane ios create_pr_for_dependencies_update
 ```
 
-Creates a pull request in the repository with whatever changes have been made. Used in tandem with Bitrise to update dependencies.
+Creates a pull request in the repository with whatever changes have been made. Used by the update-dependencies workflow.
 
 ### ios update_core_sdk_version
 

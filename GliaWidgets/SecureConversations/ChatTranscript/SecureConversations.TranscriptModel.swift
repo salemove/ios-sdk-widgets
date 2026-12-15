@@ -218,13 +218,22 @@ extension SecureConversations {
 
         func event(_ event: EngagementViewModel.Event) {
             switch event {
-            case .closeTapped:
-                engagementDelegate?(.finished)
             case .viewDidAppear:
                 isViewActive.value = true
             case .viewDidDisappear:
                 isViewActive.value = false
-            default: break
+            case .viewWillAppear:
+                break
+            }
+        }
+
+        @MainActor
+        func navigationEvent(_ event: EngagementViewModel.NavigationEvent) async {
+            switch event {
+            case .closeTapped:
+                engagementDelegate?(.finished)
+            case .backTapped:
+                break
             }
         }
 
@@ -233,6 +242,9 @@ extension SecureConversations {
             switch event {
             case .viewDidLoad:
                 isViewLoaded = true
+                // A model migrated from chat is bound to an already loaded view,
+                // so only the initial secure conversation flow starts from here.
+                await start(isTranscriptFetchNeeded: true)
             case .sendTapped:
                 await sendMessage()
             case .customCardOptionSelected:
@@ -246,6 +258,8 @@ extension SecureConversations {
                 break
             case .downloadTapped(let download):
                 await downloadTapped(download)
+            case .loadOlderHistoryRequested:
+                await loadOlderHistory()
             }
         }
 
@@ -266,8 +280,6 @@ extension SecureConversations {
                 isChatScrolledToBottom.value = bottomReached
             case .linkTapped(let url):
                 linkTapped(url)
-            case .loadOlderHistoryRequested:
-                loadOlderHistory()
             }
         }
 

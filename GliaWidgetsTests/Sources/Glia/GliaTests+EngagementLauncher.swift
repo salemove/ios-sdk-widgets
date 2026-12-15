@@ -11,7 +11,7 @@ extension GliaTests {
         )
 
         XCTAssertNoThrow(
-            try sdk.getEngagementLauncher(queueIds: [])
+            try sdk.getEngagementLauncher()
         )
     }
 
@@ -23,7 +23,9 @@ extension GliaTests {
             theme: .mock()
         )
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        // The launch is deferred until the pending status is resolved.
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startChat()
 
@@ -38,7 +40,9 @@ extension GliaTests {
             theme: .mock()
         )
         
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        // The launch is deferred until the pending status is resolved.
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        let engagementLauncher = try sdk.getEngagementLauncher()
         
         try engagementLauncher.startAudioCall()
 
@@ -53,7 +57,9 @@ extension GliaTests {
             theme: .mock()
         )
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        // The launch is deferred until the pending status is resolved.
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startVideoCall()
 
@@ -69,7 +75,9 @@ extension GliaTests {
         )
         sdk.environment.isAuthenticated = { true }
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        // The launch is deferred until the pending status is resolved.
+        await sdk.pendingInteraction?.pendingStatusTask?.value
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         try engagementLauncher.startSecureMessaging()
 
@@ -84,7 +92,7 @@ extension GliaTests {
             theme: .mock()
         )
 
-        let engagementLauncher = try sdk.getEngagementLauncher(queueIds: [])
+        let engagementLauncher = try sdk.getEngagementLauncher()
 
         XCTAssertThrowsError(try engagementLauncher.startSecureMessaging()) { error in
             XCTAssertEqual(error as? GliaError, GliaError.messagingIsNotSupportedForUnauthenticatedVisitor)
@@ -135,6 +143,36 @@ extension GliaTests {
             sdk.callVisualizer.coordinator.environment.eventHandler = { calledCVEvents.append($0) }
         }
         XCTAssertTrue(calledCVEvents.contains(.maximized))
+    }
+
+    func test_callVisualizerDeliversEventsToHandlerSetAfterItIsCreated() {
+        let sdk = Glia(environment: .mock)
+        let coordinator = sdk.callVisualizer.coordinator
+        var events: [GliaEvent] = []
+
+        sdk.onEvent = { events.append($0) }
+        coordinator.environment.eventHandler(.minimized)
+        coordinator.environment.eventHandler(.maximized)
+
+        XCTAssertEqual(events, [.minimized, .maximized])
+    }
+
+    func test_callVisualizerReleasesReplacedEventHandler() {
+        final class CapturedByIntegrator {}
+        var captured: CapturedByIntegrator? = CapturedByIntegrator()
+        weak var weakCaptured = captured
+        let sdk = Glia(environment: .mock)
+        sdk.onEvent = { [captured] _ in _ = captured }
+        let coordinator = sdk.callVisualizer.coordinator
+        captured = nil
+        XCTAssertNotNil(weakCaptured)
+        var eventsAfterReplacement: [GliaEvent] = []
+
+        sdk.onEvent = { eventsAfterReplacement.append($0) }
+        coordinator.environment.eventHandler(.minimized)
+
+        XCTAssertNil(weakCaptured)
+        XCTAssertEqual(eventsAfterReplacement, [.minimized])
     }
 }
 

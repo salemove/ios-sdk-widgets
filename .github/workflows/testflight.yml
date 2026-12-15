@@ -1,0 +1,199 @@
+# Replaces the Bitrise `upload_to_appstore_connect` workflow: archives
+# GliaTestApp from the chosen ref and uploads it to App Store Connect for
+# TestFlight. Nothing here submits the build for App Review or releases it on
+# the App Store.
+#
+# Signing works the way it did on Bitrise. The archive is signed with the
+# development identity the project is set up for ("Widgets - GliaTestApp"),
+# and the export re-signs it with the App Store distribution certificate and
+# profile. Signing the archive for distribution directly would clash with the
+# development aps-environment in GliaTestApp.entitlements.
+#
+# The job runs in the `release` environment, so required reviewers set on that
+# environment gate every upload.
+name: TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  XCODE_VERSION: '26.3'
+  WORKSPACE: GliaWidgets.xcworkspace
+  APP_SCHEME: GliaTestApp
+  APP_BUNDLE_ID: com.glia.GliaTestApp
+  APP_INFO_PLIST: GliaTestApp/Info.plist
+  DEVELOPMENT_PROFILE_NAME: Widgets - GliaTestApp
+  TEAM_ID: XR3G5NDPNH
+  APP_STORE_CONNECT_ISSUER_ID: 69a6de7f-8b71-47e3-e053-5b8c7c11a4d1
+  PACKAGES_DIR: ${{ github.workspace }}/.spm
+  DERIVED_DATA_DIR: ${{ github.workspace }}/DerivedData
+  ARCHIVE_PATH: ${{ github.workspace }}/build/GliaTestApp.xcarchive
+  EXPORT_DIR: ${{ github.workspace }}/build/export
+
+jobs:
+  upload:
+    name: Archive and upload to TestFlight
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Install signing certificates and profiles
+        id: signing
+        env:
+          DEVELOPMENT_CERTIFICATE_P12: ${{ secrets.TEST_APP_SIGNING_CERTIFICATE_P12 }}
+          DEVELOPMENT_CERTIFICATE_PASSWORD: ${{ secrets.TEST_APP_SIGNING_CERTIFICATE_PASSWORD }}
+          DEVELOPMENT_PROFILE: ${{ secrets.TEST_APP_PROVISIONING_PROFILE }}
+          DISTRIBUTION_CERTIFICATE_P12: ${{ secrets.APP_STORE_SIGNING_CERTIFICATE_P12 }}
+          DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.APP_STORE_SIGNING_CERTIFICATE_PASSWORD }}
+          DISTRIBUTION_PROFILE: ${{ secrets.APP_STORE_PROVISIONING_PROFILE }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -base64 24)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+
+          import_certificate() {
+            local certificate="$RUNNER_TEMP/certificate.p12"
+            printf '%s' "$1" | base64 --decode > "$certificate"
+            security import "$certificate" -P "$2" -A -t cert -f pkcs12 -k "$keychain"
+            rm -f "$certificate"
+          }
+          import_certificate "$DEVELOPMENT_CERTIFICATE_P12" "$DEVELOPMENT_CERTIFICATE_PASSWORD"
+          import_certificate "$DISTRIBUTION_CERTIFICATE_P12" "$DISTRIBUTION_CERTIFICATE_PASSWORD"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+
+          # Installs a base64 profile and prints its name.
+          install_profile() {
+            local profile="$RUNNER_TEMP/profile.mobileprovision"
+            local decoded="$RUNNER_TEMP/profile.plist"
+            printf '%s' "$1" | base64 --decode > "$profile"
+            security cms -D -i "$profile" > "$decoded"
+            local uuid app_id
+            uuid=$(plutil -extract UUID raw "$decoded")
+            app_id=$(plutil -extract Entitlements.application-identifier raw "$decoded")
+            if [ "$app_id" != "$TEAM_ID.$APP_BUNDLE_ID" ]; then
+              echo "::error::A provisioning profile is for $app_id, expected $TEAM_ID.$APP_BUNDLE_ID" >&2
+              exit 1
+            fi
+            # Xcode 16+ reads the first location, older tools the second.
+            for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+                       "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+              mkdir -p "$dir"
+              cp "$profile" "$dir/$uuid.mobileprovision"
+            done
+            plutil -extract Name raw "$decoded"
+            rm -f "$profile" "$decoded"
+          }
+
+          development_profile_name=$(install_profile "$DEVELOPMENT_PROFILE")
+          if [ "$development_profile_name" != "$DEVELOPMENT_PROFILE_NAME" ]; then
+            echo "::error::Development profile is named '$development_profile_name', the project expects '$DEVELOPMENT_PROFILE_NAME'"
+            exit 1
+          fi
+          distribution_profile_name=$(install_profile "$DISTRIBUTION_PROFILE")
+          echo "distribution-profile-name=$distribution_profile_name" >> "$GITHUB_OUTPUT"
+
+      - name: Install App Store Connect key
+        env:
+          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          key_path="$RUNNER_TEMP/AuthKey_${API_KEY_ID}.p8"
+          printf '%s\n' "$API_KEY" > "$key_path"
+          chmod 600 "$key_path"
+          echo "API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      # Info.plist holds a literal CFBundleVersion, so the build number is set
+      # there. A UTC timestamp always grows, so it stays above the build
+      # numbers Bitrise uploaded for the same version.
+      - name: Set build number
+        run: |
+          build_number=$(date -u +%y%m%d%H%M)
+          plutil -replace CFBundleVersion -string "$build_number" "$APP_INFO_PLIST"
+          version=$(plutil -extract CFBundleShortVersionString raw "$APP_INFO_PLIST")
+          echo "Uploading GliaTestApp $version ($build_number) from \`$GITHUB_REF_NAME\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cache Swift packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ env.PACKAGES_DIR }}
+          key: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-${{ hashFiles('GliaWidgets.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'WidgetsDependencies/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-
+
+      - name: Resolve Swift packages
+        timeout-minutes: 15
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -workspace "$WORKSPACE" \
+            -scheme "$APP_SCHEME" \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -scmProvider system
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace "$WORKSPACE" \
+            -scheme "$APP_SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -derivedDataPath "$DERIVED_DATA_DIR" \
+            -skipPackageUpdates \
+            | xcbeautify --renderer github-actions
+
+      # destination=upload sends the build straight to App Store Connect.
+      - name: Export and upload
+        env:
+          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          DISTRIBUTION_PROFILE_NAME: ${{ steps.signing.outputs.distribution-profile-name }}
+        run: |
+          set -o pipefail
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string upload "$options"
+          plutil -insert signingStyle -string manual "$options"
+          plutil -insert signingCertificate -string "Apple Distribution" "$options"
+          plutil -insert teamID -string "$TEAM_ID" "$options"
+          plutil -insert uploadSymbols -bool YES "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
+          plutil -insert provisioningProfiles -dictionary "$options"
+          plutil -insert "provisioningProfiles.${APP_BUNDLE_ID//./\\.}" -string "$DISTRIBUTION_PROFILE_NAME" "$options"
+
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$EXPORT_DIR" \
+            -exportOptionsPlist "$options" \
+            -authenticationKeyPath "$API_KEY_PATH" \
+            -authenticationKeyID "$API_KEY_ID" \
+            -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
+            | xcbeautify --renderer github-actions
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 \
+                "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision \
+                "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision

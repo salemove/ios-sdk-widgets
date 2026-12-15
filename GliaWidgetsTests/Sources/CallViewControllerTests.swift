@@ -62,11 +62,8 @@ class CallViewControllerTests: XCTestCase {
 
         viewController.loadView()
         interactor.state = .engaged(nil)
+        await viewModel.interactorEventFollowUpTask?.value
 
-        // Will be removed when async state observing is implemented
-        await waitUntil {
-            calls.contains(.presentSnackBar)
-        }
 
         XCTAssertTrue(calls.contains(.presentSnackBar))
     }

@@ -95,18 +95,25 @@ final class SecureConversationsTranscriptModelTests: XCTestCase {
             case getSecureUnreadMessageCount
         }
         var calls: [Call] = []
+        // The closures run concurrently outside the main actor.
+        let callsLock = NSLock()
+        func record(_ call: Call) {
+            callsLock.lock()
+            calls.append(call)
+            callsLock.unlock()
+        }
         modelEnv.fetchChatHistory = {
-            calls.append(.fetchChatHistory)
+            record(.fetchChatHistory)
             return .init(messages: [])
         }
 
         modelEnv.fetchSiteConfigurations = {
-            calls.append(.loadSiteConfiguration)
+            record(.loadSiteConfiguration)
             return try .mock()
         }
 
         modelEnv.secureConversations.getUnreadMessageCount = {
-            calls.append(.getSecureUnreadMessageCount)
+            record(.getSecureUnreadMessageCount)
             return 1
         }
         modelEnv.startSocketObservation = {}
@@ -129,7 +136,8 @@ final class SecureConversationsTranscriptModelTests: XCTestCase {
             interactor: .failing
         )
         await viewModel.start(isTranscriptFetchNeeded: true)
-        let historyCalls = calls.filter { $0 != .loadSiteConfiguration }
+        // History and unread count are requested in parallel, so their order is not defined.
+        let historyCalls = calls.filter { $0 != .loadSiteConfiguration }.sorted { $0.rawValue < $1.rawValue }
 
         XCTAssertEqual(calls.filter { $0 == .loadSiteConfiguration }.count, 1)
         XCTAssertEqual(historyCalls, [.fetchChatHistory, .getSecureUnreadMessageCount])

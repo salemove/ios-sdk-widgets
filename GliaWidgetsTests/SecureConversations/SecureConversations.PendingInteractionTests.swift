@@ -40,101 +40,117 @@ final class SecureConversationsPendingInteractionTests: XCTestCase {
         }
     }
 
-    func test_hasPendingInteractionGetChanged() async throws {
-        var environment = SecureConversations.PendingInteraction.Environment.failing
-        var pendingContinuation: AsyncThrowingStream<Bool, Swift.Error>.Continuation?
-        let pendingStream = AsyncThrowingStream<Bool, Swift.Error> { continuation in
-            pendingContinuation = continuation
-        }
-        var unreadCountContinuation: AsyncThrowingStream<Int?, Swift.Error>.Continuation?
-        let unreadCountStream = AsyncThrowingStream<Int?, Swift.Error> { continuation in
-            unreadCountContinuation = continuation
-        }
+    func test_pendingStatusMakesInteractionPending() async throws {
+        let pending = try await makePendingInteraction(pendingStatuses: [true])
+        XCTAssertTrue(pending.hasPendingInteraction)
+
+        let notPendingAnymore = try await makePendingInteraction(pendingStatuses: [true, false])
+        XCTAssertFalse(notPendingAnymore.hasPendingInteraction)
+    }
+
+    func test_unreadMessagesMakeInteractionPending() async throws {
+        let unread = try await makePendingInteraction(unreadCounts: [1])
+        XCTAssertTrue(unread.hasPendingInteraction)
+
+        let readAgain = try await makePendingInteraction(unreadCounts: [1, 0])
+        XCTAssertFalse(readAgain.hasPendingInteraction)
+
+        let unknownCount = try await makePendingInteraction(unreadCounts: [1, nil])
+        XCTAssertFalse(unknownCount.hasPendingInteraction)
+    }
+
+    func test_transferredSecureConversationMakesInteractionPending() async throws {
         let interactor = Interactor.mock()
         interactor.state = .none
-        environment.interactorPublisher = Just(interactor).eraseToAnyPublisher()
-        environment.pendingSecureConversationStatusStream = { pendingStream }
-        environment.unreadMessageCountStream = { unreadCountStream }
+        let pendingInteraction = try await makePendingInteraction(interactor: interactor)
+        XCTAssertFalse(pendingInteraction.hasPendingInteraction)
 
-        let pendingInteraction = try SecureConversations.PendingInteraction(environment: environment)
-        // Assert initial pending interaction is false.
-        XCTAssertFalse(pendingInteraction.hasPendingInteraction)
-        // Affect pending secure conversations value by setting it to `true` and assert `hasPendingInteraction`,
-        // then set it back to `false` and assert again.
-        try XCTUnwrap(pendingContinuation).yield(true)
-        await waitUntil { pendingInteraction.hasPendingInteraction }
-        XCTAssertTrue(pendingInteraction.hasPendingInteraction)
-        try XCTUnwrap(pendingContinuation).yield(false)
-        await waitUntil { !pendingInteraction.hasPendingInteraction }
-        XCTAssertFalse(pendingInteraction.hasPendingInteraction)
-        // Affect unread count value by setting it to `1` and assert `hasPendingInteraction`,
-        // then set it back to `0` and `nil` and assert again.
-        try XCTUnwrap(unreadCountContinuation).yield(1)
-        await waitUntil { pendingInteraction.hasPendingInteraction }
-        XCTAssertTrue(pendingInteraction.hasPendingInteraction)
-        try XCTUnwrap(unreadCountContinuation).yield(0)
-        await waitUntil { !pendingInteraction.hasPendingInteraction }
-        try XCTUnwrap(unreadCountContinuation).yield(nil)
-        await waitUntil { !pendingInteraction.hasPendingInteraction }
-        XCTAssertFalse(pendingInteraction.hasPendingInteraction)
-        // Affect hasTransferredSC value by setting current engagement and assert `hasPendingInteraction`,
-        // then set it back to `nil` and assert again.
         interactor.setCurrentEngagement(.mock(status: .transferring, capabilities: .init(text: true)))
         XCTAssertTrue(pendingInteraction.hasPendingInteraction)
         interactor.setCurrentEngagement(nil)
         XCTAssertFalse(pendingInteraction.hasPendingInteraction)
+    }
 
-        // Check if setting current engagement not to SC engagement changes `hasPendingInteraction` to `false`
-        try XCTUnwrap(pendingContinuation).yield(true)
-        await waitUntil { pendingInteraction.hasPendingInteraction }
+    func test_ongoingOrEnqueueingEngagementHidesPendingInteraction() async throws {
+        let interactor = Interactor.mock()
+        interactor.state = .none
+        let pendingInteraction = try await makePendingInteraction(pendingStatuses: [true], interactor: interactor)
         XCTAssertTrue(pendingInteraction.hasPendingInteraction)
+
         interactor.setCurrentEngagement(.mock(engagedOperator: .mock(), status: .engaged))
         XCTAssertFalse(pendingInteraction.hasPendingInteraction)
         interactor.setCurrentEngagement(nil)
         XCTAssertTrue(pendingInteraction.hasPendingInteraction)
 
-        // Check if setting `interactor`'s enqueueingEngagementKind to NOT nil changes `hasPendingInteraction` to `false`
         interactor.state = .enqueueing(.audioCall)
         XCTAssertFalse(pendingInteraction.hasPendingInteraction)
         interactor.state = .none
         XCTAssertTrue(pendingInteraction.hasPendingInteraction)
-
-        try XCTUnwrap(pendingContinuation).finish()
-        try XCTUnwrap(unreadCountContinuation).finish()
     }
 
+    // Stream values are applied on the main actor, so none can arrive
+    // before this test starts waiting for the stream to end.
+    @MainActor
     func test_pendingStatusIsResolvedByFirstValue() async throws {
-        var pendingContinuation: AsyncThrowingStream<Bool, Swift.Error>.Continuation?
         var environment = SecureConversations.PendingInteraction.Environment.failing
-        environment.pendingSecureConversationStatusStream = {
-            AsyncThrowingStream { pendingContinuation = $0 }
-        }
-        environment.unreadMessageCountStream = { AsyncThrowingStream { _ in } }
+        environment.pendingSecureConversationStatusStream = { Self.stream(yielding: [false]) }
+        environment.unreadMessageCountStream = { Self.stream(yielding: []) }
         environment.interactorPublisher = .mock(.mock())
 
         let pendingInteraction = try SecureConversations.PendingInteraction(environment: environment)
         XCTAssertFalse(pendingInteraction.isPendingStatusResolved)
+        var resolvedUpdates: [Bool] = []
+        let cancellable = pendingInteraction.$isPendingStatusResolved.sink { resolvedUpdates.append($0) }
+        await pendingInteraction.pendingStatusTask?.value
 
-        // `false` from Core is an answer too, unlike the initial `false`.
-        try XCTUnwrap(pendingContinuation).yield(false)
-        await waitUntil { pendingInteraction.isPendingStatusResolved }
+        // `false` from Core is an answer too, unlike the initial `false`:
+        // the status is resolved by the value, and once more by the end of the stream.
+        XCTAssertEqual(resolvedUpdates, [false, true, true])
+        XCTAssertFalse(pendingInteraction.pendingStatus)
+        cancellable.cancel()
+    }
+
+    func test_pendingStatusIsResolvedWhenStreamEndsWithoutValue() async throws {
+        let pendingInteraction = try await makePendingInteraction()
+
+        XCTAssertTrue(pendingInteraction.isPendingStatusResolved)
         XCTAssertFalse(pendingInteraction.pendingStatus)
     }
 
     func test_pendingStatusIsResolvedAsNotPendingWhenStreamFails() async throws {
-        var pendingContinuation: AsyncThrowingStream<Bool, Swift.Error>.Continuation?
         var environment = SecureConversations.PendingInteraction.Environment.failing
         environment.pendingSecureConversationStatusStream = {
-            AsyncThrowingStream { pendingContinuation = $0 }
+            AsyncThrowingStream { continuation in
+                continuation.yield(true)
+                continuation.finish(throwing: TestError.subscriptionUnavailable)
+            }
         }
-        environment.unreadMessageCountStream = { AsyncThrowingStream { _ in } }
+        environment.unreadMessageCountStream = { Self.stream(yielding: []) }
         environment.interactorPublisher = .mock(.mock())
 
         let pendingInteraction = try SecureConversations.PendingInteraction(environment: environment)
-        try XCTUnwrap(pendingContinuation).finish(throwing: TestError.subscriptionUnavailable)
+        await pendingInteraction.pendingStatusTask?.value
 
-        await waitUntil { pendingInteraction.isPendingStatusResolved }
+        XCTAssertTrue(pendingInteraction.isPendingStatusResolved)
         XCTAssertFalse(pendingInteraction.pendingStatus)
+        XCTAssertFalse(pendingInteraction.hasPendingInteraction)
+    }
+
+    func test_unreadCountIsResetWhenStreamFails() async throws {
+        var environment = SecureConversations.PendingInteraction.Environment.failing
+        environment.pendingSecureConversationStatusStream = { Self.stream(yielding: []) }
+        environment.unreadMessageCountStream = {
+            AsyncThrowingStream { continuation in
+                continuation.yield(3)
+                continuation.finish(throwing: TestError.subscriptionUnavailable)
+            }
+        }
+        environment.interactorPublisher = .mock(.mock())
+
+        let pendingInteraction = try SecureConversations.PendingInteraction(environment: environment)
+        await pendingInteraction.unreadMessageCountTask?.value
+
+        XCTAssertEqual(pendingInteraction.unreadMessageCount, 0)
         XCTAssertFalse(pendingInteraction.hasPendingInteraction)
     }
 
@@ -185,5 +201,29 @@ final class SecureConversationsPendingInteractionTests: XCTestCase {
 private extension SecureConversationsPendingInteractionTests {
     enum TestError: Error {
         case subscriptionUnavailable
+    }
+
+    static func stream<Value>(yielding values: [Value]) -> AsyncThrowingStream<Value, Swift.Error> {
+        AsyncThrowingStream { continuation in
+            values.forEach { continuation.yield($0) }
+            continuation.finish()
+        }
+    }
+
+    /// Creates a pending interaction whose streams deliver the given values and end,
+    /// and returns it once both streams have been read to the end.
+    func makePendingInteraction(
+        pendingStatuses: [Bool] = [],
+        unreadCounts: [Int?] = [],
+        interactor: Interactor = .mock()
+    ) async throws -> SecureConversations.PendingInteraction {
+        var environment = SecureConversations.PendingInteraction.Environment.failing
+        environment.pendingSecureConversationStatusStream = { Self.stream(yielding: pendingStatuses) }
+        environment.unreadMessageCountStream = { Self.stream(yielding: unreadCounts) }
+        environment.interactorPublisher = Just(interactor).eraseToAnyPublisher()
+        let pendingInteraction = try SecureConversations.PendingInteraction(environment: environment)
+        await pendingInteraction.pendingStatusTask?.value
+        await pendingInteraction.unreadMessageCountTask?.value
+        return pendingInteraction
     }
 }

@@ -26,9 +26,9 @@ final class ChatViewController: EngagementViewController, PopoverPresenter {
 
     override public func loadView() {
         let view = viewFactory.makeChatView(
-            endCmd: .init { [weak self] in self?.viewModel.event(.closeTapped) },
-            closeCmd: .init { [weak self] in self?.viewModel.event(.closeTapped) },
-            backCmd: .init { [weak self] in self?.viewModel.event(.backTapped) }
+            endCmd: .init { [weak self] in await self?.viewModel.navigationEvent(.closeTapped) },
+            closeCmd: .init { [weak self] in await self?.viewModel.navigationEvent(.closeTapped) },
+            backCmd: .init { [weak self] in await self?.viewModel.navigationEvent(.backTapped) }
         )
         self.view = view
 
@@ -41,7 +41,7 @@ final class ChatViewController: EngagementViewController, PopoverPresenter {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        viewDidLoadTask = Task { [weak self] in
+        viewDidLoadTask = Task { @MainActor [weak self] in
             await self?.viewModel.asyncEvent(.viewDidLoad)
         }
     }
@@ -221,7 +221,7 @@ final class ChatViewController: EngagementViewController, PopoverPresenter {
         }
 
         view.loadOlderHistoryRequested = {
-            viewModel.event(.loadOlderHistoryRequested)
+            await viewModel.asyncEvent(.loadOlderHistoryRequested)
         }
 
         view.retryMessageTapped = { [weak self] message in
@@ -265,39 +265,39 @@ final class ChatViewController: EngagementViewController, PopoverPresenter {
                 $0[.buttonName] = .string(buttonName.rawValue)
             }
         }
-        let endEvent = Cmd { [weak self] in
+        let endEvent = AsyncCmd { [weak self] in
             self?.view.endEditing(true)
             logButtonClickedEvent(.end)
-            viewModel.event(EngagementViewModel.Event.closeTapped)
+            await viewModel.navigationEvent(.closeTapped)
         }
-        let backEvent = Cmd {
+        let backEvent = AsyncCmd {
             logButtonClickedEvent(.back)
-            viewModel.event(EngagementViewModel.Event.backTapped)
+            await viewModel.navigationEvent(.backTapped)
         }
-        let closeEvent = Cmd {
+        let closeEvent = AsyncCmd {
             logButtonClickedEvent(.close)
-            viewModel.event(EngagementViewModel.Event.closeTapped)
+            await viewModel.navigationEvent(.closeTapped)
         }
 
         let chatHeaderBackButton = chatTheme.header.backButton.map {
-            HeaderButton.Props(tap: backEvent, style: $0)
+            HeaderButton.Props(tap: .async(backEvent), style: $0)
         }
 
         let chatHeader = Header.Props(
             title: chatTheme.title,
             effect: .none,
-            endButton: .init(style: chatTheme.header.endButton, tap: .sync(endEvent), accessibilityIdentifier: "header_end_button"),
+            endButton: .init(style: chatTheme.header.endButton, tap: .async(endEvent), accessibilityIdentifier: "header_end_button"),
             backButton: chatHeaderBackButton,
-            closeButton: .init(tap: closeEvent, style: chatTheme.header.closeButton),
+            closeButton: .init(tap: .async(closeEvent), style: chatTheme.header.closeButton),
             style: chatTheme.header
         )
 
         let secureTranscriptHeader = Header.Props(
             title: chatTheme.secureTranscriptTitle,
             effect: .none,
-            endButton: .init(style: chatTheme.secureTranscriptHeader.endButton, tap: .sync(endEvent), accessibilityIdentifier: "header_end_button"),
+            endButton: .init(style: chatTheme.secureTranscriptHeader.endButton, tap: .async(endEvent), accessibilityIdentifier: "header_end_button"),
             backButton: nil,
-            closeButton: .init(tap: closeEvent, style: chatTheme.secureTranscriptHeader.closeButton),
+            closeButton: .init(tap: .async(closeEvent), style: chatTheme.secureTranscriptHeader.closeButton),
             style: chatTheme.secureTranscriptHeader
         )
 

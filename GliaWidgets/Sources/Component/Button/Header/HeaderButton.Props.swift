@@ -2,12 +2,12 @@ import Foundation
 
 extension HeaderButton {
     struct Props: Equatable {
-        var tap: Cmd
+        var tap: ActionButton.Tap
         var style: HeaderButtonStyle
         var size: CGSize
 
         init(
-            tap: Cmd = .nop,
+            tap: ActionButton.Tap = .nop,
             style: HeaderButtonStyle,
             size: CGSize = CGSize(width: 30, height: 30)
         ) {

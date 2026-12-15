@@ -20,6 +20,8 @@ class EngagementViewModel: CommonEngagementModel {
 
     @MainActor var hideNoConnectionSnackBar: (() -> Void)?
     let disposeBag = CoreSdkClient.DisposableBag()
+    /// The follow-up work started by the latest received interactor event, so tests can wait for it.
+    private(set) var interactorEventFollowUpTask: Task<Void, Never>?
 
     init(
         interactor: Interactor,
@@ -31,7 +33,7 @@ class EngagementViewModel: CommonEngagementModel {
         self.hasViewAppeared = false
         self.replaceExistingEnqueueing = replaceExistingEnqueueing
         self.interactor.addObserver(self) { [weak self] event in
-            self?.interactorEvent(event)
+            self?.receive(event)
         }
     }
 
@@ -48,17 +50,23 @@ class EngagementViewModel: CommonEngagementModel {
             viewDidAppear()
         case .viewDidDisappear:
             isViewActive.value = false
+        }
+    }
+
+    @MainActor
+    func navigationEvent(_ event: NavigationEvent) async {
+        switch event {
         case .backTapped:
             switch interactor.state {
             case .none, .ended:
-                closeTapped()
+                await closeTapped()
             case .engaged where interactor.currentEngagement?.isTransferredSecureConversation == true:
-                closeTapped()
+                await closeTapped()
             case .engaged, .enqueueing, .enqueued:
                 engagementDelegate?(.back)
             }
         case .closeTapped:
-            closeTapped()
+            await closeTapped()
         }
     }
 
@@ -80,6 +88,49 @@ class EngagementViewModel: CommonEngagementModel {
             }
         } catch {
             return
+        }
+    }
+
+    /// Handles an event delivered outside of an async context: the state is applied synchronously,
+    /// while the work that has to be awaited is started here, in one place.
+    func receive(_ event: InteractorEvent) {
+        interactorEvent(event)
+        interactorEventFollowUpTask = Task { @MainActor [weak self] in
+            await self?.interactorEventFollowUp(event)
+        }
+    }
+
+    /// The awaited part of handling an event, run after `interactorEvent(_:)` has applied it.
+    @MainActor
+    func interactorEventFollowUp(_ event: InteractorEvent) async {
+        guard case let .stateChanged(state) = event else { return }
+        await updateFollowUp(for: state)
+        if case let .enqueueing(engagementKind) = state {
+            await confirmLiveObservationOrEnqueue(engagementKind)
+        }
+    }
+
+    /// The awaited part of `update(for:)`.
+    @MainActor
+    func updateFollowUp(for state: InteractorState) async {}
+
+    @MainActor
+    private func confirmLiveObservationOrEnqueue(_ engagementKind: EngagementKind) async {
+        do {
+            let site = try await environment.fetchSiteConfigurations()
+            if site.mobileConfirmDialogEnabled == false || interactor.skipLiveObservationConfirmations {
+                await enqueue(
+                    engagementKind: engagementKind,
+                    replaceExisting: replaceExistingEnqueueing
+                )
+            } else {
+                showLiveObservationConfirmation(in: engagementKind)
+            }
+        } catch {
+            engagementAction?(.showAlert(.error(
+                error: error,
+                dismissed: endSession
+            )))
         }
     }
 
@@ -119,35 +170,6 @@ class EngagementViewModel: CommonEngagementModel {
 
             disposeBag.disposeAll()
 
-        case let .enqueueing(engagementKind):
-            Task { [weak self] in
-                guard let self else { return }
-
-                do {
-                    let site = try await self.environment.fetchSiteConfigurations()
-                    let shouldSkipLiveObservationConfirmation = await MainActor.run {
-                        site.mobileConfirmDialogEnabled == false || self.interactor.skipLiveObservationConfirmations
-                    }
-
-                    if shouldSkipLiveObservationConfirmation {
-                        await enqueue(
-                            engagementKind: engagementKind,
-                            replaceExisting: replaceExistingEnqueueing
-                        )
-                    } else {
-                        await MainActor.run {
-                            self.showLiveObservationConfirmation(in: engagementKind)
-                        }
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.engagementAction?(.showAlert(.error(
-                            error: error,
-                            dismissed: self.endSession
-                        )))
-                    }
-                }
-            }
         default:
             break
         }
@@ -172,16 +194,15 @@ class EngagementViewModel: CommonEngagementModel {
 
 // MARK: - Private
 private extension EngagementViewModel {
-    private func closeTapped() {
+    @MainActor
+    private func closeTapped() async {
         switch interactor.state {
         case .enqueueing, .enqueued:
             engagementAction?(.showAlert(.leaveQueue(confirmed: endSession)))
         case .engaged where interactor.currentEngagement?.isTransferredSecureConversation == false:
             engagementAction?(.showAlert(.endEngagement(confirmed: endSession)))
         default:
-            Task { [weak self] in
-                await self?.endSession()
-            }
+            await endSession()
         }
     }
 
@@ -189,7 +210,13 @@ private extension EngagementViewModel {
         engagementAction?(.showAlert(.error(
             error: error.error,
             dismissed: { [weak self] in
-                self?.engagementDelegate?(.finished)
+                guard let self else { return }
+                // No queue ticket exists yet, so nothing else would move the interactor out of `.enqueueing`.
+                if case .enqueueing = self.interactor.state {
+                    await self.endSession()
+                } else {
+                    self.engagementDelegate?(.finished)
+                }
             }
         )))
     }
@@ -232,6 +259,9 @@ extension EngagementViewModel {
         case viewWillAppear
         case viewDidAppear
         case viewDidDisappear
+    }
+
+    enum NavigationEvent {
         case backTapped
         case closeTapped
     }

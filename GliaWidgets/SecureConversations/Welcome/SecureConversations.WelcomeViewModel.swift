@@ -370,10 +370,10 @@ extension SecureConversations.WelcomeViewModel {
     ) -> Header.Props {
         let backButton = style.header.backButton.map {
             HeaderButton.Props(
-                tap: Cmd { [weak instance] in
+                tap: .sync(Cmd { [weak instance] in
                     instance?.logButtonClicked(.back)
                     instance?.delegate?(.backTapped)
-                },
+                }),
                 style: $0
             )
         }
@@ -384,10 +384,10 @@ extension SecureConversations.WelcomeViewModel {
             endButton: .init(),
             backButton: backButton,
             closeButton: .init(
-                tap: Cmd { [weak instance] in
+                tap: .sync(Cmd { [weak instance] in
                     instance?.logButtonClicked(.close)
                     instance?.delegate?(.closeTapped)
-                },
+                }),
                 style: style.header.closeButton
             ),
             style: style.header

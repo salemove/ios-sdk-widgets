@@ -305,13 +305,11 @@ extension EngagementCoordinator {
             submitSurveyAnswer: { [environment] answers, surveyId, engagementId in
                 environment.log.prefixed(Self.self).info("Submit survey answers")
                 // The survey is best effort, so a failure is only logged.
-                Task {
-                    do {
-                        try await environment.submitSurveyAnswer(answers, surveyId, engagementId)
-                    } catch {
-                        let reason = (error as? CoreSdkClient.GliaCoreError)?.reason ?? error.localizedDescription
-                        environment.log.prefixed(Self.self).warning("Submitting survey answers failed: \(reason)")
-                    }
+                do {
+                    try await environment.submitSurveyAnswer(answers, surveyId, engagementId)
+                } catch {
+                    let reason = (error as? CoreSdkClient.GliaCoreError)?.reason ?? error.localizedDescription
+                    environment.log.prefixed(Self.self).warning("Submitting survey answers failed: \(reason)")
                 }
             },
             cancel: { [weak self] in
@@ -726,7 +724,7 @@ extension EngagementCoordinator {
             effect: .none,
             endButton: nil,
             backButton: nil,
-            closeButton: .init(tap: close, style: theme.webView.header.closeButton),
+            closeButton: .init(tap: .sync(close), style: theme.webView.header.closeButton),
             style: theme.webView.header
         )
 

@@ -5,28 +5,28 @@ extension Glia {
     /// Retrieves an instance of `EntryWidget`.
     ///
     /// - Parameters:
-    ///   - queueIds: A list of queue IDs to be used for the engagement launcher. When nil, the default queues will be used.
+    ///   - queueId: The ID of the queue to use for the entry widget. When nil, the default queues will be used.
     ///
     /// - Returns:
     ///   - `EntryWidget` instance.
-    public func getEntryWidget(queueIds: [String]) throws -> EntryWidget {
+    public func getEntryWidget(queueId: String? = nil) throws -> EntryWidget {
         environment.openTelemetry.logger.logMethodUse(
             sdkType: .widgetsSdk,
             className: Self.self,
             methodName: "getEntryWidget",
-            methodParams: ["queueIds"]
+            methodParams: ["queueId"]
         )
-        return try getEntryWidget(queueIds: queueIds, configuration: .default)
+        return try getEntryWidget(queueId: queueId, configuration: .default)
     }
 
-    func getEntryWidget(queueIds: [String], configuration: EntryWidget.Configuration) throws -> EntryWidget {
+    func getEntryWidget(queueId: String?, configuration: EntryWidget.Configuration) throws -> EntryWidget {
         EntryWidget(
-            queueIds: queueIds,
+            queueIds: queueId.map { [$0] } ?? [],
             configuration: configuration,
             environment: .init(
                 observeSecureUnreadMessageCount: environment.coreSdk.secureConversations.unreadMessageCountStream,
                 queuesMonitor: queuesMonitor,
-                engagementLauncher: try getEngagementLauncher(queueIds: queueIds),
+                engagementLauncher: try getEngagementLauncher(queueId: queueId),
                 theme: { [weak self] in self?.theme ?? Theme() },
                 log: loggerPhase.logger,
                 isAuthenticated: environment.isAuthenticated,

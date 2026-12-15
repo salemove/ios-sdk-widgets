@@ -236,7 +236,7 @@ extension Glia {
                         throw GliaError.internalError
                     }
                     return try self.getEntryWidget(
-                        queueIds: interactor.queueIds ?? [],
+                        queueId: interactor.queueIds?.first,
                         configuration: configuration
                     )
                 },

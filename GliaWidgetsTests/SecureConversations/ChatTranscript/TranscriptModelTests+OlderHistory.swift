@@ -7,8 +7,7 @@ extension SecureConversationsTranscriptModelTests {
     func test_olderHistoryRequestedWhenNothingOlderDoesNotFetch() async {
         let (viewModel, spy) = makeOlderHistoryTranscriptModel(olderPage: nil)
 
-        viewModel.event(.loadOlderHistoryRequested)
-        await Task.yield()
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertTrue(spy.actions.isEmpty)
     }
@@ -25,16 +24,15 @@ extension SecureConversationsTranscriptModelTests {
             }
         )
 
-        viewModel.event(.loadOlderHistoryRequested)
-        viewModel.event(.loadOlderHistoryRequested)
-        await waitUntil { fetchCount == 1 }
-        await Task.yield()
+        let firstLoad = Task { await viewModel.asyncEvent(.loadOlderHistoryRequested) }
+        await waitUntil { gate.isWaiting }
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(fetchCount, 1)
         XCTAssertEqual(spy.olderHistoryStates, [.init(canLoad: true, isLoading: true)])
 
         gate.open(with: .init(messages: []))
-        await viewModel.olderHistoryLoader.currentLoad?.value
+        await firstLoad.value
     }
 
     @MainActor
@@ -49,7 +47,7 @@ extension SecureConversationsTranscriptModelTests {
         )
         viewModel.historySection.set([chatItem(id: "msg-3")])
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(requestedKeys, [ChatViewModelTests.olderPage2])
         XCTAssertEqual(viewModel.historySection.items.compactMap(\.chatMessage?.id), ["msg-1", "msg-2", "msg-3"])
@@ -70,7 +68,7 @@ extension SecureConversationsTranscriptModelTests {
         )
         viewModel.historySection.set([chatItem(id: "msg-2"), ChatItem(kind: .unreadMessageDivider)])
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(viewModel.historySection.items.compactMap(\.chatMessage?.id), ["msg-1", "msg-2"])
         XCTAssertEqual(spy.prependedRows, [.init(count: 1, section: viewModel.historySection.index)])
@@ -84,7 +82,7 @@ extension SecureConversationsTranscriptModelTests {
         )
         viewModel.historySection.set([chatItem(id: "msg-3")])
 
-        await loadOlderHistory(viewModel, spy: spy)
+        await viewModel.asyncEvent(.loadOlderHistoryRequested)
 
         XCTAssertEqual(viewModel.historySection.items.compactMap(\.chatMessage?.id), ["msg-3"])
         XCTAssertEqual(spy.olderHistoryStates, [
@@ -175,14 +173,14 @@ extension SecureConversationsTranscriptModelTests {
             fetchOlderChatHistory: { _ in await gate.wait() }
         )
         transcript.historySection.set([chatItem(id: "msg-2")])
-        transcript.event(.loadOlderHistoryRequested)
+        let load = Task { await transcript.asyncEvent(.loadOlderHistoryRequested) }
         await waitUntil { gate.isWaiting }
         let chat = ChatViewModelTests.makeOlderHistoryViewModel(olderPage: nil)
         chat.viewModel.migrate(from: transcript)
         spy.actions.removeAll()
 
         gate.open(with: .init(messages: [.mock(id: "msg-1")], olderPage: ChatViewModelTests.olderPage3))
-        await transcript.olderHistoryLoader.currentLoad?.value
+        await load.value
 
         XCTAssertTrue(spy.actions.isEmpty)
         XCTAssertEqual(chat.viewModel.olderHistoryLoader.olderPage, ChatViewModelTests.olderPage2)
@@ -217,14 +215,6 @@ extension SecureConversationsTranscriptModelTests {
 
     private func chatItem(id: String) -> ChatItem {
         ChatItem(kind: .visitorMessage(.mock(id: id), status: nil))
-    }
-
-    /// Requests the next older page and waits until the load finishes.
-    @MainActor
-    private func loadOlderHistory(_ viewModel: TranscriptModel, spy: ChatViewModelTests.OlderHistoryActionSpy) async {
-        let finishedLoads = spy.olderHistoryStates.filter { !$0.isLoading }.count
-        viewModel.event(.loadOlderHistoryRequested)
-        await waitUntil { spy.olderHistoryStates.filter { !$0.isLoading }.count > finishedLoads }
     }
 
     @MainActor

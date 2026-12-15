@@ -145,7 +145,13 @@ class Interactor {
     }
 
     func removeObserver(_ observer: AnyObject) {
-        observers.removeAll(where: { $0().0 === observer })
+        // Observers are kept alive until the list is updated. Releasing the last
+        // reference to one of them while the list is being modified would run its
+        // deinit, which calls back into this method.
+        let resolvedObservers = observers.map { (entry: $0, observer: $0().0) }
+        observers = resolvedObservers
+            .filter { $0.observer !== observer }
+            .map(\.entry)
     }
 
     func notify(_ event: InteractorEvent) {
