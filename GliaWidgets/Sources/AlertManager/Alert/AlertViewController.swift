@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 class AlertViewController: UIViewController, Replaceable {
@@ -12,9 +13,8 @@ class AlertViewController: UIViewController, Replaceable {
     var onDismissed: (() -> Void)?
 
     private let type: AlertType
-    private var alertView: AlertView?
+    private var alertHostingController: UIHostingController<AlertContentView>?
     private var isDismissingToPerformAction = false
-    private let alertInsets = UIEdgeInsets(top: 0, left: 20, bottom: 10, right: 20)
 
     init(
         type: AlertType,
@@ -53,22 +53,32 @@ class AlertViewController: UIViewController, Replaceable {
     }
 
     private func showAlertView(animated: Bool) {
-        guard alertView == nil else { return }
+        guard alertHostingController == nil else { return }
 
-        guard let alertView = makeAlertView() else { return }
-        self.alertView = alertView
+        guard let content = makeAlertContent() else { return }
+        let hostingController = UIHostingController(
+            rootView: AlertContentView(
+                content: content,
+                style: viewFactory.theme.alert
+            )
+        )
+        alertHostingController = hostingController
 
+        addChild(hostingController)
+        guard let alertView = hostingController.view else { return }
+        alertView.backgroundColor = .clear
         view.addSubview(alertView)
+        hostingController.didMove(toParent: self)
         alertView.translatesAutoresizingMaskIntoConstraints = false
 
-        let constraints = [
-            alertView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: alertInsets.left),
-            alertView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -alertInsets.right),
-            alertView.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
-            alertView.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
-            alertView.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -alertInsets.bottom)
-        ]
-        NSLayoutConstraint.activate(constraints)
+        // The hosting view spans the whole safe area and the alert is centered in it by
+        // SwiftUI, which sizes multiline content reliably, unlike a self-sizing hosting view.
+        NSLayoutConstraint.activate([
+            alertView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            alertView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            alertView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            alertView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        ])
 
         alertView.transform = CGAffineTransform(scaleX: 0.1, y: 0.1)
         UIView.animate(
@@ -92,50 +102,50 @@ class AlertViewController: UIViewController, Replaceable {
             initialSpringVelocity: 0.7,
             options: .curveEaseInOut,
             animations: {
-                self.alertView?.transform = CGAffineTransform(scaleX: 0.1, y: 0.1)
+                self.alertHostingController?.view.transform = CGAffineTransform(scaleX: 0.1, y: 0.1)
             }, completion: { _ in
-                self.alertView = nil
+                self.alertHostingController = nil
                 self.onDismissed?()
             }
         )
     }
 
-    private func makeAlertView() -> AlertView? {
+    private func makeAlertContent() -> AlertContent? {
         switch type {
         case let .message(conf, accessibilityIdentifier, dismissed, _):
-            return makeMessageAlertView(
+            return makeMessageAlertContent(
                 with: conf,
                 accessibilityIdentifier: accessibilityIdentifier,
                 dismissed: dismissed
             )
         case let .confirmation(conf, accessibilityIdentifier, confirmed, _, dismissed):
-            return makeConfirmationAlertView(
+            return makeConfirmationAlertContent(
                 with: conf,
                 accessibilityIdentifier: accessibilityIdentifier,
                 confirmed: confirmed,
                 dismissed: dismissed
             )
         case let .leaveConversation(conf, accessibilityIdentifier, confirmed, declined, _):
-            return makeLeaveConversationAlertView(
+            return makeLeaveConversationAlertContent(
                 with: conf,
                 accessibilityIdentifier: accessibilityIdentifier,
                 confirmed: confirmed,
                 declined: declined
             )
         case let .singleAction(conf, accessibilityIdentifier, actionTapped, _):
-            return makeSingleActionAlertView(
+            return makeSingleActionAlertContent(
                 with: conf,
                 accessibilityIdentifier: accessibilityIdentifier,
                 actionTapped: actionTapped
             )
         case let .singleMediaUpgrade(conf, accepted, declined, _):
-            return makeMediaUpgradeAlertView(
+            return makeMediaUpgradeAlertContent(
                 with: conf,
                 accepted: accepted,
                 declined: declined
             )
         case let .liveObservationConfirmation(conf, link1, link2, accepted, declined, _):
-            return makeLiveObservationAlertView(
+            return makeLiveObservationAlertContent(
                 with: conf,
                 link1: link1,
                 link2: link2,
@@ -144,17 +154,17 @@ class AlertViewController: UIViewController, Replaceable {
             )
         case .systemAlert:
             /// This should never be called because system alerts are
-            /// displayed as UIAlertController and not AlertView. We only need
+            /// displayed as UIAlertController and not AlertContentView. We only need
             /// this case to differenciate between alert types.
             return nil
         case let .view(conf, accessibilityIdentifier, dismissed, _):
-            return makeMessageAlertView(
+            return makeMessageAlertContent(
                 with: conf,
                 accessibilityIdentifier: accessibilityIdentifier,
                 dismissed: dismissed
             )
         case let .requestPushNotificationsPermissions(conf, accepted, declined, _):
-            return makeRequestPNPermissionsAlertView(
+            return makeRequestPNPermissionsAlertContent(
                 with: conf,
                 accepted: accepted,
                 declined: declined
