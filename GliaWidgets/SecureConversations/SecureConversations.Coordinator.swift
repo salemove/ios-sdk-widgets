@@ -55,7 +55,6 @@ extension SecureConversations {
             let viewModel = makeWelcomeViewModel()
 
             let controller = SecureConversations.WelcomeViewController(
-                viewFactory: viewFactory,
                 viewModel: viewModel,
                 props: viewModel.props(),
                 environment: .create(with: environment)

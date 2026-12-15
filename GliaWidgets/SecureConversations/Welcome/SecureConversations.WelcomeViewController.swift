@@ -4,29 +4,26 @@ import UIKit
 
 extension SecureConversations {
     final class WelcomeViewController: UIViewController {
-        var props: Props {
+        var props: WelcomeViewSwiftUI.Props {
             didSet {
-                renderProps()
+                model.props = props
             }
         }
 
-        let viewFactory: ViewFactory
         let environment: Environment
         let viewModel: WelcomeViewModel
         private let model: WelcomeViewSwiftUI.Model
 
         init(
-            viewFactory: ViewFactory,
             viewModel: WelcomeViewModel,
-            props: Props,
+            props: WelcomeViewSwiftUI.Props,
             environment: Environment
         ) {
-            self.viewFactory = viewFactory
             self.props = props
             self.environment = environment
             self.viewModel = viewModel
             self.model = .init(
-                props: props.welcomeProps,
+                props: props,
                 environment: .create(with: environment)
             )
             super.init(nibName: nil, bundle: nil)
@@ -74,10 +71,6 @@ extension SecureConversations {
             viewModel.event(.viewDidDisappear)
         }
 
-        func renderProps() {
-            model.props = props.welcomeProps
-        }
-
         deinit {
             environment.log.prefixed(Self.self).info("Destroy Message Center screen")
         }
@@ -95,19 +88,6 @@ private extension SecureConversations.WelcomeViewController {
         let textView = UITextView.appearance(whenContainedInInstancesOf: container)
         textView.keyboardDismissMode = .none
         textView.backgroundColor = .clear
-    }
-}
-
-extension SecureConversations.WelcomeViewController {
-    enum Props: Equatable {
-        case welcome(SecureConversations.WelcomeViewSwiftUI.Props)
-
-        var welcomeProps: SecureConversations.WelcomeViewSwiftUI.Props {
-            switch self {
-            case let .welcome(props):
-                return props
-            }
-        }
     }
 }
 

@@ -12,7 +12,9 @@ extension SecureConversations.WelcomeViewSwiftUI {
         let isFocused: FocusState<Bool>.Binding
 
         var body: some View {
-            let style = props.resolvedStyle
+            let style: MessageTextViewStateStyle = isFocused.wrappedValue
+                ? props.style.activeStyle
+                : props.style.normalStyle
             ZStack(alignment: .topLeading) {
                 editor(style: style)
                 if isPlaceholderVisible {
@@ -25,12 +27,6 @@ extension SecureConversations.WelcomeViewSwiftUI {
                 RoundedRectangle(cornerRadius: style.cornerRadius)
                     .strokeBorder(SwiftUI.Color(style.borderColor), lineWidth: style.borderWidth)
             )
-            .onChange(of: isFocused.wrappedValue) { isFocused in
-                props.activeChanged?(isFocused)
-            }
-            .onChange(of: props.isActive) { isActive in
-                isFocused.wrappedValue = isActive
-            }
         }
     }
 }
@@ -43,23 +39,22 @@ private extension SecureConversations.WelcomeViewSwiftUI.MessageTextView {
     var text: Binding<String> {
         Binding(
             get: { props.text },
-            set: { props.textChanged?($0) }
+            set: { props.textChanged($0) }
         )
     }
 
-    func editor(style: ResolvedStyle) -> some View {
+    func editor(style: MessageTextViewStateStyle) -> some View {
         TextEditor(text: text)
             .setFont(style.textFont, textStyle: style.textFontStyle)
             .setColor(style.textColor)
             .hiddenEditorBackground()
             .focused(isFocused)
-            .disabled(!props.isEnabled)
             .padding(.vertical, Self.textInset - Self.editorVerticalInset)
             .padding(.horizontal, Self.textInset - Self.editorHorizontalInset)
             .migrationAccessibilityIdentifier("secureConversations_welcome_textView")
     }
 
-    func placeholder(style: ResolvedStyle) -> some View {
+    func placeholder(style: MessageTextViewStateStyle) -> some View {
         Text(style.placeholderText)
             .setFont(style.placeholderFont, textStyle: style.textFontStyle)
             .setColor(style.placeholderColor)
@@ -80,133 +75,26 @@ private extension View {
     }
 }
 
-// MARK: - Props
 extension SecureConversations.WelcomeViewSwiftUI.MessageTextView {
-    enum Props: Equatable {
-        struct NormalState: Equatable {
-            let style: SecureConversations.WelcomeStyle.MessageTextViewStyle
-            let text: String
-            let activeChanged: Command<Bool>
-        }
-
-        struct ActiveState: Equatable {
-            let style: SecureConversations.WelcomeStyle.MessageTextViewStyle
-            let text: String
-            let textChanged: Command<String>
-            let activeChanged: Command<Bool>?
-        }
-
-        struct DisabledState: Equatable {
-            let style: SecureConversations.WelcomeStyle.MessageTextViewStyle
-            let text: String
-        }
-
-        case normal(NormalState)
-        case active(ActiveState)
-        case disabled(DisabledState)
+    struct Props: Equatable {
+        let style: SecureConversations.WelcomeStyle.MessageTextViewStyle
+        let text: String
+        let textChanged: Command<String>
     }
 }
 
-extension SecureConversations.WelcomeViewSwiftUI.MessageTextView.Props {
-    var text: String {
-        switch self {
-        case let .normal(state): return state.text
-        case let .active(state): return state.text
-        case let .disabled(state): return state.text
-        }
-    }
-
-    var textChanged: Command<String>? {
-        guard case let .active(state) = self else { return nil }
-        return state.textChanged
-    }
-
-    var activeChanged: Command<Bool>? {
-        switch self {
-        case let .normal(state): return state.activeChanged
-        case let .active(state): return state.activeChanged
-        case .disabled: return nil
-        }
-    }
-
-    var isEnabled: Bool {
-        guard case .disabled = self else { return true }
-        return false
-    }
-
-    var isActive: Bool {
-        guard case .active = self else { return false }
-        return true
-    }
-
-    var resolvedStyle: SecureConversations.WelcomeViewSwiftUI.MessageTextView.ResolvedStyle {
-        switch self {
-        case let .normal(state): return .init(normalStyle: state.style.normalStyle)
-        case let .active(state): return .init(activeStyle: state.style.activeStyle)
-        case let .disabled(state): return .init(disabledStyle: state.style.disabledStyle)
-        }
-    }
+protocol MessageTextViewStateStyle {
+    var placeholderText: String { get }
+    var placeholderFont: UIFont { get }
+    var placeholderColor: UIColor { get }
+    var textFont: UIFont { get }
+    var textFontStyle: UIFont.TextStyle { get }
+    var textColor: UIColor { get }
+    var borderColor: UIColor { get }
+    var borderWidth: Double { get }
+    var cornerRadius: Double { get }
+    var backgroundColor: UIColor { get }
 }
 
-// MARK: - Style of the current state
-extension SecureConversations.WelcomeViewSwiftUI.MessageTextView {
-    struct ResolvedStyle: Equatable {
-        var placeholderText: String
-        var placeholderFont: UIFont
-        var placeholderColor: UIColor
-        var textFont: UIFont
-        var textFontStyle: UIFont.TextStyle
-        var textColor: UIColor
-        var borderColor: UIColor
-        var borderWidth: Double
-        var cornerRadius: Double
-        var backgroundColor: UIColor
-    }
-}
-
-extension SecureConversations.WelcomeViewSwiftUI.MessageTextView.ResolvedStyle {
-    init(activeStyle: SecureConversations.WelcomeStyle.MessageTextViewActiveStyle) {
-        self.init(
-            placeholderText: activeStyle.placeholderText,
-            placeholderFont: activeStyle.placeholderFont,
-            placeholderColor: activeStyle.placeholderColor,
-            textFont: activeStyle.textFont,
-            textFontStyle: activeStyle.textFontStyle,
-            textColor: activeStyle.textColor,
-            borderColor: activeStyle.borderColor,
-            borderWidth: activeStyle.borderWidth,
-            cornerRadius: activeStyle.cornerRadius,
-            backgroundColor: activeStyle.backgroundColor
-        )
-    }
-
-    init(disabledStyle: SecureConversations.WelcomeStyle.MessageTextViewDisabledStyle) {
-        self.init(
-            placeholderText: disabledStyle.placeholderText,
-            placeholderFont: disabledStyle.placeholderFont,
-            placeholderColor: disabledStyle.placeholderColor,
-            textFont: disabledStyle.textFont,
-            textFontStyle: disabledStyle.textFontStyle,
-            textColor: disabledStyle.textColor,
-            borderColor: disabledStyle.borderColor,
-            borderWidth: disabledStyle.borderWidth,
-            cornerRadius: disabledStyle.cornerRadius,
-            backgroundColor: disabledStyle.backgroundColor
-        )
-    }
-
-    init(normalStyle: SecureConversations.WelcomeStyle.MessageTextViewNormalStyle) {
-        self.init(
-            placeholderText: normalStyle.placeholderText,
-            placeholderFont: normalStyle.placeholderFont,
-            placeholderColor: normalStyle.placeholderColor,
-            textFont: normalStyle.textFont,
-            textFontStyle: normalStyle.textFontStyle,
-            textColor: normalStyle.textColor,
-            borderColor: normalStyle.borderColor,
-            borderWidth: normalStyle.borderWidth,
-            cornerRadius: normalStyle.cornerRadius,
-            backgroundColor: normalStyle.backgroundColor
-        )
-    }
-}
+extension SecureConversations.WelcomeStyle.MessageTextViewNormalStyle: MessageTextViewStateStyle {}
+extension SecureConversations.WelcomeStyle.MessageTextViewActiveStyle: MessageTextViewStateStyle {}

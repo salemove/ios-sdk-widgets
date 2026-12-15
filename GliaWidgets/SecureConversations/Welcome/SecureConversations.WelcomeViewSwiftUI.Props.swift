@@ -7,11 +7,6 @@ extension SecureConversations.WelcomeViewSwiftUI {
             let tap: Command<UIView>
         }
 
-        struct WarningMessage: Equatable {
-            let text: String
-            let animated: Bool
-        }
-
         enum SendMessageButton: Equatable {
             case active(AsyncCmd)
             case loading
@@ -23,16 +18,10 @@ extension SecureConversations.WelcomeViewSwiftUI {
         let filePickerButton: FilePickerButton?
         let sendMessageButton: SendMessageButton?
         let messageTextViewProps: MessageTextView.Props?
-        let warningMessage: WarningMessage
+        let warningMessage: String
         let fileUploadListProps: SecureConversations.FileUploadListView.Props
-        let headerProps: Header.Props
+        let backTap: Cmd
+        let closeTap: Cmd
         let isUiHidden: Bool
-    }
-}
-
-extension SecureConversations.WelcomeViewSwiftUI.Props.WarningMessage: ExpressibleByStringLiteral {
-    init(stringLiteral value: String) {
-        text = value
-        animated = false
     }
 }

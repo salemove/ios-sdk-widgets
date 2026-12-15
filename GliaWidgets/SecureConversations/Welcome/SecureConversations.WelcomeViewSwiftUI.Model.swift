@@ -14,58 +14,37 @@ extension SecureConversations.WelcomeViewSwiftUI {
 
 extension SecureConversations.WelcomeViewSwiftUI.Model {
     func makeHeaderModel() -> HeaderSwiftUI.Model {
-        let headerProps = props.headerProps
-        let backButton = headerProps.backButton.map {
-            Self.makeHeaderButtonModel(
-                tap: $0.tap,
-                style: $0.style,
+        let style = props.style.header
+        let backButton = style.backButton.map {
+            HeaderButtonSwiftUI.Model(
+                tap: props.backTap,
+                style: $0,
                 accessibilityIdentifier: "header_back_button",
+                isEnabled: true,
                 isHidden: false
             )
         }
-        let closeButton = Self.makeHeaderButtonModel(
-            tap: headerProps.closeButton?.tap ?? .nop,
-            style: headerProps.closeButton?.style ?? headerProps.style.closeButton,
-            accessibilityIdentifier: "header_close_button",
-            isHidden: headerProps.closeButton == nil
-        )
-        let endButton = ActionButtonSwiftUI.Model(
-            style: headerProps.style.endButton,
-            accessibilityIdentifier: "header_end_button",
-            isEnabled: false,
-            isHidden: true
-        )
 
         return .init(
-            title: headerProps.title,
+            title: props.style.headerTitle,
             effect: .none,
-            endButton: endButton,
+            endButton: .init(
+                style: style.endButton,
+                accessibilityIdentifier: "header_end_button",
+                isEnabled: false,
+                isHidden: true
+            ),
             backButton: backButton,
-            closeButton: closeButton,
-            style: headerProps.style,
+            closeButton: .init(
+                tap: props.closeTap,
+                style: style.closeButton,
+                accessibilityIdentifier: "header_close_button",
+                isEnabled: true,
+                isHidden: false
+            ),
+            style: style,
             environment: .init(uiApplication: environment.uiApplication)
         )
-    }
-
-    private static func makeHeaderButtonModel(
-        tap: ActionButton.Tap,
-        style: HeaderButtonStyle,
-        accessibilityIdentifier: String,
-        isHidden: Bool
-    ) -> HeaderButtonSwiftUI.Model {
-        let model = HeaderButtonSwiftUI.Model(
-            style: style,
-            accessibilityIdentifier: accessibilityIdentifier,
-            isEnabled: true,
-            isHidden: isHidden
-        )
-        switch tap {
-        case let .sync(command):
-            model.tap = command
-        case let .async(command):
-            model.asyncTap = command
-        }
-        return model
     }
 }
 

@@ -3,10 +3,6 @@ import UIKit
 
 extension SecureConversations {
     final class WelcomeViewModel: ViewModel {
-        enum MessageInputState {
-            case normal, active, disabled
-        }
-
         enum SendMessageRequestState {
             case waiting, loading
         }
@@ -29,7 +25,6 @@ extension SecureConversations {
         private var fileUploadAvailabilityTask: Task<Void, Never>?
         private var isViewActive = ObservableValue<Bool>(with: false)
         var availabilityStatus: Availability.Status = .available(.queues(queueIds: [])) { didSet { reportChange() } }
-        var messageInputState: MessageInputState = .normal { didSet { reportChange() } }
         var sendMessageRequestState: SendMessageRequestState = .waiting { didSet { reportChange() } }
 
         let fileUploadListModel: FileUploadListViewModel
@@ -191,45 +186,41 @@ private extension SecureConversations.WelcomeViewModel {
 }
 // MARK: - Props Generation
 extension SecureConversations.WelcomeViewModel {
-    typealias Props = SecureConversations.WelcomeViewController.Props
-    typealias WelcomeViewProps = SecureConversations.WelcomeViewSwiftUI.Props
+    typealias Props = SecureConversations.WelcomeViewSwiftUI.Props
     typealias TextViewProps = SecureConversations.WelcomeViewSwiftUI.MessageTextView.Props
-    typealias SendMessageButton = WelcomeViewProps.SendMessageButton
+    typealias SendMessageButton = Props.SendMessageButton
 
     // At one hand it is convenient to have Props construction logic in single place,
     // but since the method can become quite big (resulting in linter warnings),
     // some parts are refactored to pure static methods.
     func props() -> Props {
-        let welcomeStyle = environment.welcomeStyle
-
-        let messageLengthWarning = messageText.count > Self.messageTextLimit ? welcomeStyle
+        let messageLengthWarning = messageText.count > Self.messageTextLimit ? environment.welcomeStyle
             .messageWarningStyle.messageLengthLimitText
             .withTextLength(String(SecureConversations.WelcomeViewModel.messageTextLimit))
         : ""
 
-        let warningMessage = WelcomeViewProps.WarningMessage(
-            text: messageLengthWarning,
-            animated: true
-        )
-
         let sendMessageButton = Self.sendMessageButtonState(for: self)
-        let props: Props = .welcome(
-            .init(
-                style: Self.welcomeStyle(for: self),
-                checkMessageButtonTap: Cmd { [weak self] in
-                    self?.logButtonClicked(.checkMessages)
-                    self?.delegate?(.transcriptRequested)
-                },
-                filePickerButton: Self.filePickerButtonState(for: self),
-                sendMessageButton: sendMessageButton,
-                messageTextViewProps: Self.textViewState(for: self),
-                warningMessage: warningMessage,
-                fileUploadListProps: fileUploadListModel.props(),
-                headerProps: Self.headerState(for: self, with: welcomeStyle),
-                isUiHidden: self.availabilityStatus == .unavailable(.unauthenticated)
-            )
+        return .init(
+            style: Self.welcomeStyle(for: self),
+            checkMessageButtonTap: Cmd { [weak self] in
+                self?.logButtonClicked(.checkMessages)
+                self?.delegate?(.transcriptRequested)
+            },
+            filePickerButton: Self.filePickerButtonState(for: self),
+            sendMessageButton: sendMessageButton,
+            messageTextViewProps: Self.textViewState(for: self),
+            warningMessage: messageLengthWarning,
+            fileUploadListProps: fileUploadListModel.props(),
+            backTap: Cmd { [weak self] in
+                self?.logButtonClicked(.back)
+                self?.delegate?(.backTapped)
+            },
+            closeTap: Cmd { [weak self] in
+                self?.logButtonClicked(.close)
+                self?.delegate?(.closeTapped)
+            },
+            isUiHidden: self.availabilityStatus == .unavailable(.unauthenticated)
         )
-        return props
     }
 
     static func welcomeStyle(
@@ -246,14 +237,14 @@ extension SecureConversations.WelcomeViewModel {
 
     static func filePickerButtonState(
         for instance: SecureConversations.WelcomeViewModel
-    ) -> WelcomeViewProps.FilePickerButton? {
-        var filePickerButton: WelcomeViewProps.FilePickerButton?
+    ) -> Props.FilePickerButton? {
+        var filePickerButton: Props.FilePickerButton?
 
         let isFilePickerEnabled = !instance.fileUploadListModel.isLimitReached
         // During an ongoing engagement files are uploaded to the engagement, which needs no secure conversation.
         let canUploadNow = instance.isSecureFileUploadAvailable || instance.environment.getCurrentEngagement() != nil
         if instance.availabilityStatus.isAvailable, instance.isAttachmentsAvailable, canUploadNow {
-            filePickerButton = WelcomeViewProps.FilePickerButton(
+            filePickerButton = Props.FilePickerButton(
                 isEnabled: isFilePickerEnabled,
                 tap: Command { originView in
                     instance.logButtonClicked(.addAttachment)
@@ -269,47 +260,13 @@ extension SecureConversations.WelcomeViewModel {
             return nil
         }
 
-        let messageTextViewStyle = instance.environment.welcomeStyle.messageTextViewStyle
-        let normalTextViewState = TextViewProps.NormalState(
-            style: messageTextViewStyle,
-            text: instance.messageText,
-            activeChanged: .init { [weak instance] isActive in
-                if isActive {
-                    instance?.messageInputState = .active
-                }
-            }
-        )
-
-        let activeTextViewState = TextViewProps.ActiveState(
-            style: messageTextViewStyle,
+        return TextViewProps(
+            style: instance.environment.welcomeStyle.messageTextViewStyle,
             text: instance.messageText,
             textChanged: .init { [weak instance] text in
                 instance?.messageText = text
-            },
-            activeChanged: .init { [weak instance] isActive in
-                if !isActive {
-                    instance?.messageInputState = .normal
-                }
             }
         )
-
-        let disabledTextViewState = TextViewProps.DisabledState(
-            style: messageTextViewStyle,
-            text: instance.messageText
-        )
-
-        let textViewState: TextViewProps
-
-        switch instance.messageInputState {
-        case .normal:
-            textViewState = .normal(normalTextViewState)
-        case .active:
-            textViewState = .active(activeTextViewState)
-        case .disabled:
-            textViewState = .disabled(disabledTextViewState)
-        }
-
-        return textViewState
     }
 
     static func sendMessageButtonState(
@@ -363,36 +320,6 @@ extension SecureConversations.WelcomeViewModel {
 
         return text.count <= Self.messageTextLimit
     }
-
-    static func headerState(
-        for instance: SecureConversations.WelcomeViewModel,
-        with style: SecureConversations.WelcomeStyle
-    ) -> Header.Props {
-        let backButton = style.header.backButton.map {
-            HeaderButton.Props(
-                tap: .sync(Cmd { [weak instance] in
-                    instance?.logButtonClicked(.back)
-                    instance?.delegate?(.backTapped)
-                }),
-                style: $0
-            )
-        }
-
-        return .init(
-            title: style.headerTitle,
-            effect: .none,
-            endButton: .init(),
-            backButton: backButton,
-            closeButton: .init(
-                tap: .sync(Cmd { [weak instance] in
-                    instance?.logButtonClicked(.close)
-                    instance?.delegate?(.closeTapped)
-                }),
-                style: style.header.closeButton
-            ),
-            style: style.header
-        )
-    }
 }
 
 extension SecureConversations.WelcomeViewModel {
@@ -410,7 +337,7 @@ extension SecureConversations.WelcomeViewModel {
     enum DelegateEvent {
         case backTapped
         case closeTapped
-        case renderProps(SecureConversations.WelcomeViewController.Props)
+        case renderProps(SecureConversations.WelcomeViewSwiftUI.Props)
         case confirmationScreenRequested
         case mediaPickerRequested(
             from: UIView,
