@@ -15,6 +15,17 @@ extension SecureConversations.WelcomeViewSwiftUI {
             uiView.props = props
             uiView.onTap = onTap
         }
+
+        // At large text sizes the intrinsic height alone is out of date when SwiftUI lays the list out.
+        @available(iOS 16.0, *)
+        func sizeThatFits(
+            _ proposal: ProposedViewSize,
+            uiView: FileUploadListContainerView,
+            context: Context
+        ) -> CGSize? {
+            guard let width = proposal.width, width > 0, width.isFinite else { return nil }
+            return CGSize(width: width, height: uiView.height(fittingWidth: width))
+        }
     }
 
     /// The list sizes itself with an internal height constraint, which SwiftUI does not read.
@@ -74,6 +85,15 @@ extension SecureConversations.WelcomeViewSwiftUI {
             if listHeight != reportedHeight {
                 invalidateIntrinsicContentSize()
             }
+        }
+
+        func height(fittingWidth width: CGFloat) -> CGFloat {
+            if bounds.width != width {
+                bounds.size.width = width
+            }
+            layoutIfNeeded()
+            listView.updateHeight()
+            return listHeight
         }
 
         private var listHeight: CGFloat {
