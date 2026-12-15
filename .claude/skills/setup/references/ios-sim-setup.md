@@ -105,8 +105,8 @@ Change simulator orientation to landscape
 ### App Management
 ```
 List all apps installed on the simulator
-Launch app with bundle ID com.glia.widgets.testing
-Terminate the GliaWidgets TestingApp
+Launch app with bundle ID com.glia.GliaTestApp
+Terminate the GliaTestApp
 ```
 
 ### UI Interaction
@@ -160,23 +160,23 @@ Find elements with "Start Chat" in their label
    ```bash
    # Build for simulator first
    xcodebuild -workspace GliaWidgets.xcworkspace \
-     -scheme TestingApp \
+     -scheme GliaTestApp \
      -configuration Debug \
      -sdk iphonesimulator \
      -destination 'platform=iOS Simulator,name=iPhone 15 Pro'
 
    # Find the built app
-   find ~/Library/Developer/Xcode/DerivedData -name "TestingApp.app" -type d
+   find ~/Library/Developer/Xcode/DerivedData -name "GliaTestApp.app" -type d
 
    # Install on booted simulator
-   xcrun simctl install booted /path/to/TestingApp.app
+   xcrun simctl install booted /path/to/GliaTestApp.app
    ```
 
 ### Using MCP
 3. **Now ask Claude:**
    ```
    List available simulators
-   Launch TestingApp
+   Launch GliaTestApp
    Take a screenshot
    List all UI elements
    Tap the "Start Chat" button
@@ -235,7 +235,7 @@ Save screenshot to ~/Desktop/simulator-screenshot.png
 ### Snapshot Testing
 ```
 1. Manually boot simulator and install app
-2. Ask Claude: "Launch TestingApp"
+2. Ask Claude: "Launch GliaTestApp"
 3. Ask Claude: "Navigate to chat screen"
 4. Ask Claude: "Take screenshot for snapshot comparison"
 ```
@@ -274,4 +274,4 @@ Save screenshot to ~/Desktop/simulator-screenshot.png
 
 - **Mobile MCP Server:** [https://www.npmjs.com/package/@mobilenext/mobile-mcp](https://www.npmjs.com/package/@mobilenext/mobile-mcp)
 - **Apple Simulator Guide:** [https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device](https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device)
-- **GliaWidgets TestingApp:** See project README for build instructions
+- **GliaTestApp:** See project README for build instructions
