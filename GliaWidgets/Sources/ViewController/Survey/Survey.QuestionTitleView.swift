@@ -13,10 +13,8 @@ extension Survey {
                 .multilineTextAlignment(style.alignment.textAlignment)
                 .fixedSize(horizontal: false, vertical: true)
                 .maxWidth(alignment: style.alignment.frameAlignment)
-                .accessibilityElement(children: .ignore)
                 .migrationAccessibilityLabel(title)
                 .accessibilityValue(accessibilityValue ?? "")
-                .migrationAccessibilityAddTrait(.isStaticText)
         }
 
         private var text: Text {

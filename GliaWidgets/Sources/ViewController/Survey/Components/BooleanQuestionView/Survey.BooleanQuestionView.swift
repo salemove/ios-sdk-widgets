@@ -14,33 +14,18 @@ extension Survey {
                     accessibilityValue: props.accessibility.value,
                     style: style.title
                 )
-                HStack(spacing: 16) {
-                    ForEach(props.options, id: \.value) { option in
-                        ButtonView(
-                            props: .init(
-                                title: option.name,
-                                state: buttonState(for: option),
-                                onSelection: { option.select(option) }
-                            ),
-                            style: style.option,
-                            minWidth: 65,
-                            minHeight: 48
-                        )
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .maxWidth(alignment: .leading)
+                OptionButtonsRow(
+                    options: props.options,
+                    selected: props.selected,
+                    showValidationError: props.showValidationError,
+                    style: style.option,
+                    minWidth: 65,
+                    minHeight: 48
+                )
                 if props.showValidationError {
                     ValidationErrorView(style: style.error)
                 }
             }
-        }
-
-        private func buttonState(for option: Survey.Option<Bool>) -> ButtonView.State {
-            if option == props.selected {
-                return .selected
-            }
-            return props.showValidationError ? .highlighted : .active
         }
     }
 }

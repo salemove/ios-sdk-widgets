@@ -30,13 +30,13 @@ extension Survey {
                 )
             )
             .focused(focusedQuestionId, equals: props.id)
-            .setTextStyle(textStyle)
-            .multilineTextAlignment(textStyle.alignment.textAlignment)
+            .setTextStyle(style.option.text(for: state))
+            .multilineTextAlignment(style.option.text(for: state).alignment.textAlignment)
             .hiddenScrollContentBackground()
             .migrationAccessibilityHint(props.accessibility.fieldHint ?? "")
             .overlay(placeholder, alignment: .topLeading)
             .height(96)
-            .applyLayer(layerStyle)
+            .applyLayer(style.option.layer(for: state))
         }
 
         @ViewBuilder
@@ -54,28 +54,11 @@ extension Survey {
             }
         }
 
-        private var isFocused: Bool {
-            focusedQuestionId.wrappedValue == props.id
-        }
-
-        private var layerStyle: Theme.Layer {
-            if isFocused {
-                return style.option.selectedLayer
-            } else if props.showValidationError {
-                return style.option.highlightedLayer
-            } else {
-                return style.option.normalLayer
+        private var state: OptionState {
+            if focusedQuestionId.wrappedValue == props.id {
+                return .selected
             }
-        }
-
-        private var textStyle: Theme.Text {
-            if isFocused {
-                return style.option.selectedText
-            } else if props.showValidationError {
-                return style.option.highlightedText
-            } else {
-                return style.option.normalText
-            }
+            return props.showValidationError ? .highlighted : .active
         }
     }
 }

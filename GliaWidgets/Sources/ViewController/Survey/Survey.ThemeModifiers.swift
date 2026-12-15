@@ -25,11 +25,20 @@ extension Survey {
     }
 }
 
-extension Survey {
-    /// Button style that leaves the label untouched while pressed.
-    struct PlainButtonStyle: ButtonStyle {
-        func makeBody(configuration: ButtonStyleConfiguration) -> some SwiftUI.View {
-            configuration.label
+extension Theme.SurveyStyle.OptionButton {
+    func text(for state: Survey.OptionState) -> Theme.Text {
+        switch state {
+        case .active: return normalText
+        case .highlighted: return highlightedText
+        case .selected: return selectedText
+        }
+    }
+
+    func layer(for state: Survey.OptionState) -> Theme.Layer {
+        switch state {
+        case .active: return normalLayer
+        case .highlighted: return highlightedLayer
+        case .selected: return selectedLayer
         }
     }
 }

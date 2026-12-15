@@ -422,8 +422,7 @@
 		845876A8282A94CF007AC3DF /* BooleanQuestionView.Props.Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845876A7282A94CF007AC3DF /* BooleanQuestionView.Props.Accessibility.swift */; };
 		845876AB282A959C007AC3DF /* SingleChoiceQuestionView.Props.Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845876AA282A959C007AC3DF /* SingleChoiceQuestionView.Props.Accessibility.swift */; };
 		845876AE282A95DE007AC3DF /* InputQuestionView.Props.Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845876AD282A95DE007AC3DF /* InputQuestionView.Props.Accessibility.swift */; };
-		845876B1282A9EAF007AC3DF /* CheckboxView.Props.Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845876B0282A9EAF007AC3DF /* CheckboxView.Props.Accessibility.swift */; };
-		845876B4282AA296007AC3DF /* ButtonView.Props.Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845876B3282AA296007AC3DF /* ButtonView.Props.Accessibility.swift */; };
+		5C0FFEE02F10000A00A1B2C3 /* Survey.OptionButtonsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0FFEE02F10000900A1B2C3 /* Survey.OptionButtonsRow.swift */; };
 		845A28FC28AFF092008558EA /* URLScheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845A28FB28AFF092008558EA /* URLScheme.swift */; };
 		845E2F6C2837EF2E00C04D56 /* FilePreviewStyle.Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845E2F6B2837EF2E00C04D56 /* FilePreviewStyle.Accessibility.swift */; };
 		845E2F6E283BD69B00C04D56 /* ChatTextContentStyle.Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845E2F6D283BD69B00C04D56 /* ChatTextContentStyle.Accessibility.swift */; };
@@ -1578,8 +1577,7 @@
 		845876A7282A94CF007AC3DF /* BooleanQuestionView.Props.Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BooleanQuestionView.Props.Accessibility.swift; sourceTree = "<group>"; };
 		845876AA282A959C007AC3DF /* SingleChoiceQuestionView.Props.Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleChoiceQuestionView.Props.Accessibility.swift; sourceTree = "<group>"; };
 		845876AD282A95DE007AC3DF /* InputQuestionView.Props.Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputQuestionView.Props.Accessibility.swift; sourceTree = "<group>"; };
-		845876B0282A9EAF007AC3DF /* CheckboxView.Props.Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckboxView.Props.Accessibility.swift; sourceTree = "<group>"; };
-		845876B3282AA296007AC3DF /* ButtonView.Props.Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonView.Props.Accessibility.swift; sourceTree = "<group>"; };
+		5C0FFEE02F10000900A1B2C3 /* Survey.OptionButtonsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Survey.OptionButtonsRow.swift; sourceTree = "<group>"; };
 		845A28FB28AFF092008558EA /* URLScheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLScheme.swift; sourceTree = "<group>"; };
 		845E2F6B2837EF2E00C04D56 /* FilePreviewStyle.Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePreviewStyle.Accessibility.swift; sourceTree = "<group>"; };
 		845E2F6D283BD69B00C04D56 /* ChatTextContentStyle.Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTextContentStyle.Accessibility.swift; sourceTree = "<group>"; };
@@ -4415,7 +4413,6 @@
 			isa = PBXGroup;
 			children = (
 				754CC61427E27C42005676E9 /* Survey.Checkbox.swift */,
-				845876B0282A9EAF007AC3DF /* CheckboxView.Props.Accessibility.swift */,
 			);
 			path = CheckboxView;
 			sourceTree = "<group>";
@@ -4424,7 +4421,7 @@
 			isa = PBXGroup;
 			children = (
 				7529F2B527E1EB9A004D3581 /* Survey.ButtonView.swift */,
-				845876B3282AA296007AC3DF /* ButtonView.Props.Accessibility.swift */,
+				5C0FFEE02F10000900A1B2C3 /* Survey.OptionButtonsRow.swift */,
 			);
 			path = ButtonView;
 			sourceTree = "<group>";
@@ -6271,7 +6268,7 @@
 				C0D2F03F29914E8E00803B47 /* VideoCallViewModel.Environment.swift in Sources */,
 				845E2F95283FC5D300C04D56 /* Theme.Survey.OptionButton.Accessibility.swift in Sources */,
 				846A5C4029ED83C50049B29F /* CallVisualizer.Coordinator.DelegateEvent.swift in Sources */,
-				845876B4282AA296007AC3DF /* ButtonView.Props.Accessibility.swift in Sources */,
+				5C0FFEE02F10000A00A1B2C3 /* Survey.OptionButtonsRow.swift in Sources */,
 				1A0C9AE025C9624500815406 /* ObservableValue.swift in Sources */,
 				31B1F8A92AB093ED009EC5AD /* StringProviding.swift in Sources */,
 				31CA0F6A2AE6947500A55685 /* CallVisualizer.Environment.Mock.swift in Sources */,
@@ -6535,7 +6532,6 @@
 				C090472A2B7E1C4C003C437C /* GvaPersistentButtonStyle.RemoteConfig.swift in Sources */,
 				C090467A2B7D0183003C437C /* WelcomeStyle.TitleStyle.RemoteConfig.swift in Sources */,
 				84520BE92B176C6500F97617 /* ChatViewModel+LiveObservation.swift in Sources */,
-				845876B1282A9EAF007AC3DF /* CheckboxView.Props.Accessibility.swift in Sources */,
 				1A4AF5CD25AEF4A0002CD0F4 /* AlertViewController+Message.swift in Sources */,
 				AFCF8A5C2A02AB3000B7ABB3 /* OutgoingMessage.Mock.swift in Sources */,
 				AF18F1D52ABD954500121627 /* View+Accessibility.swift in Sources */,

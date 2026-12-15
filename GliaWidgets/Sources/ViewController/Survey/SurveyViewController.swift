@@ -25,7 +25,6 @@ extension Survey {
             }
         }
 
-        let viewFactory: ViewFactory
         private let environment: Environment
         private let model: ContentView.Model
 
@@ -42,7 +41,6 @@ extension Survey {
             environment: Environment,
             props: Props = .init()
         ) {
-            self.viewFactory = viewFactory
             self.environment = environment
             self.model = .init(
                 props: props,

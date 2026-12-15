@@ -17,14 +17,11 @@ extension Survey {
                 VStack(spacing: 24) {
                     ForEach(props.options, id: \.value) { option in
                         CheckboxView(
-                            props: .init(
-                                title: option.name,
-                                state: Self.checkboxState(with: props, option: option),
-                                onSelection: { option.select(option) }
-                            ),
+                            title: option.name,
+                            state: Self.checkboxState(with: props, option: option),
                             style: style.option,
-                            textStyle: style.option.title,
-                            checkedTintColor: .init(hex: style.tintColor)
+                            checkedTintColor: .init(hex: style.tintColor),
+                            onSelection: { option.select(option) }
                         )
                     }
                 }
@@ -40,7 +37,7 @@ extension Survey {
         static func checkboxState(
             with props: Props,
             option: Survey.Option<String>
-        ) -> CheckboxView.State {
+        ) -> OptionState {
             let isSelected = props.selected == option || (props.defaultOption == option && props.selected == nil)
             return isSelected ? .selected : .active
         }
@@ -49,7 +46,7 @@ extension Survey {
         static func handleSelection(
             with props: Props,
             option opt: Survey.Option<String>
-        ) -> CheckboxView.State {
+        ) -> OptionState {
             let state = checkboxState(with: props, option: opt)
 
             // Trigger selection manually because the option has

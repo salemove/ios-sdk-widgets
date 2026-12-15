@@ -61,10 +61,9 @@ private extension Survey.ContentView {
             .padding(Self.contentPadding)
             .background(
                 sheetBackground
-                    .cornerRadius(style.layer.cornerRadius)
+                    .clipShape(Survey.TopRoundedRectangle(cornerRadius: style.layer.cornerRadius))
                     .barShadow()
             )
-            .migrationAccessibilityLabel(model.props.header)
             .migrationAccessibilityAddTrait(.isHeader)
     }
 
@@ -73,8 +72,8 @@ private extension Survey.ContentView {
         ScrollViewReader { scrollView in
             ScrollView {
                 VStack(spacing: 40) {
-                    ForEach(model.props.questionsProps.indices, id: \.self) { index in
-                        question(model.props.questionsProps[index])
+                    ForEach(model.props.questionsProps, id: \.id) { props in
+                        question(props)
                     }
                 }
                 .padding(.leading, Self.contentPadding + safeAreaInsets.leading)
@@ -143,15 +142,17 @@ private extension Survey.ContentView {
         sizeCategory.isAccessibilityCategory && verticalSizeClass == .regular
     }
 
-    @ViewBuilder
     var buttons: some SwiftUI.View {
-        if areButtonsStacked {
-            VStack(spacing: 16) { actionButtons }
-                .buttonBar(background: sheetBackground)
-        } else {
-            HStack(spacing: 16) { actionButtons }
-                .buttonBar(background: sheetBackground)
+        Group {
+            if areButtonsStacked {
+                VStack(spacing: 16) { actionButtons }
+            } else {
+                HStack(spacing: 16) { actionButtons }
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(Self.contentPadding)
+        .background(sheetBackground.barShadow())
     }
 
     @ViewBuilder
@@ -204,20 +205,12 @@ private extension Survey.ContentView {
                         )
                 )
         }
-        .buttonStyle(Survey.PlainButtonStyle())
         .migrationAccessibilityLabel(buttonStyle.accessibility.label)
         .migrationAccessibilityIdentifier(accessibilityIdentifier)
     }
 }
 
 private extension SwiftUI.View {
-    func buttonBar<BarBackground: SwiftUI.View>(background: BarBackground) -> some SwiftUI.View {
-        self
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(Survey.ContentView.contentPadding)
-            .background(background.barShadow())
-    }
-
     func barShadow() -> some SwiftUI.View {
         shadow(color: SwiftUI.Color.black.opacity(0.15), radius: 8)
     }
