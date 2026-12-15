@@ -83,7 +83,7 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
         headerProps: Header.Props = headerProps(),
         uploads: [SecureConversations.FileUploadView.Props] = [],
         warningMessage: String = ""
-    ) -> SecureConversations.WelcomeView.Props {
+    ) -> SecureConversations.WelcomeViewSwiftUI.Props {
         .init(
             style: theme,
             checkMessageButtonTap: .nop,

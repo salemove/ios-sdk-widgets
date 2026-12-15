@@ -5,11 +5,11 @@ extension SecureConversations.WelcomeViewController.Props {
     static var mock: Self = {
         let viewFactory: ViewFactory = .mock()
         let welcomeStyle = viewFactory.theme.secureConversationsWelcomeStyle
-        let filePickerButton = SecureConversations.WelcomeView.Props.FilePickerButton(
+        let filePickerButton = SecureConversations.WelcomeViewSwiftUI.Props.FilePickerButton(
             isEnabled: true,
             tap: .nop
         )
-        let messageTextViewProps = SecureConversations.WelcomeView.MessageTextView.Props.active(
+        let messageTextViewProps = SecureConversations.WelcomeViewSwiftUI.MessageTextView.Props.active(
             .init(
                 style: viewFactory.theme.secureConversationsWelcomeStyle.messageTextViewStyle,
                 text: "Test",
@@ -23,9 +23,9 @@ extension SecureConversations.WelcomeViewController.Props {
                 style: welcomeStyle,
                 checkMessageButtonTap: .nop,
                 filePickerButton: filePickerButton,
-                sendMessageButton: SecureConversations.WelcomeView.Props.SendMessageButton.active(.nop),
+                sendMessageButton: SecureConversations.WelcomeViewSwiftUI.Props.SendMessageButton.active(.nop),
                 messageTextViewProps: messageTextViewProps,
-                warningMessage: SecureConversations.WelcomeView.Props.WarningMessage(stringLiteral: ""),
+                warningMessage: SecureConversations.WelcomeViewSwiftUI.Props.WarningMessage(stringLiteral: ""),
                 fileUploadListProps: SecureConversations.FileUploadListView.Props.mock,
                 headerProps: .createNewProps(with: "", props: .mock()),
                 isUiHidden: false

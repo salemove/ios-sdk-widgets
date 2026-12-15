@@ -100,8 +100,8 @@ final class SecureConversationsWelcomeScreenLayoutTests: SnapshotTestCase {
         headerProps: Header.Props = headerProps(),
         uploads: [SecureConversations.FileUploadView.Props] = [],
         warningMessage: String = "",
-        filePickerButton: SecureConversations.WelcomeView.Props.FilePickerButton? = .init(isEnabled: true, tap: .nop)
-    ) -> SecureConversations.WelcomeView.Props {
+        filePickerButton: SecureConversations.WelcomeViewSwiftUI.Props.FilePickerButton? = .init(isEnabled: true, tap: .nop)
+    ) -> SecureConversations.WelcomeViewSwiftUI.Props {
         .init(
             style: theme,
             checkMessageButtonTap: .nop,

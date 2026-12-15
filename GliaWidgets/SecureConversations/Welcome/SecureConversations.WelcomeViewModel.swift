@@ -192,8 +192,8 @@ private extension SecureConversations.WelcomeViewModel {
 // MARK: - Props Generation
 extension SecureConversations.WelcomeViewModel {
     typealias Props = SecureConversations.WelcomeViewController.Props
-    typealias WelcomeViewProps = SecureConversations.WelcomeView.Props
-    typealias TextViewProps = SecureConversations.WelcomeView.MessageTextView.Props
+    typealias WelcomeViewProps = SecureConversations.WelcomeViewSwiftUI.Props
+    typealias TextViewProps = SecureConversations.WelcomeViewSwiftUI.MessageTextView.Props
     typealias SendMessageButton = WelcomeViewProps.SendMessageButton
 
     // At one hand it is convenient to have Props construction logic in single place,

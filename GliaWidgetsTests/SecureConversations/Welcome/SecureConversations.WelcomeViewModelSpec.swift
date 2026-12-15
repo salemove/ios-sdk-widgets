@@ -890,7 +890,7 @@ private extension SecureConversationsWelcomeViewModelTests {
         model.delegate = nil
     }
 
-    func filePickerButton(of model: WelcomeViewModel) -> SecureConversations.WelcomeView.Props.FilePickerButton? {
+    func filePickerButton(of model: WelcomeViewModel) -> SecureConversations.WelcomeViewSwiftUI.Props.FilePickerButton? {
         guard case .welcome(let props) = model.props() else {
             XCTFail("Expected welcome props")
             return nil
