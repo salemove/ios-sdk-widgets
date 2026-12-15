@@ -203,6 +203,22 @@ product of the local `WidgetsDependencies` package, which pins the released xcfr
 
 ---
 
+## Test Apps
+
+The project has two host apps for running the SDK in the simulator:
+
+| App | Scheme | Bundle ID | UI |
+|-----|--------|-----------|----|
+| **GliaTestApp** (default) | `GliaTestApp` | `com.glia.GliaTestApp` | SwiftUI |
+| TestingApp (legacy) | `TestingApp` | `com.glia.sdk.widgets-example` | UIKit |
+
+**ALWAYS use GliaTestApp** when building, launching, or manually verifying a change in the simulator, unless told otherwise. Fall back to the legacy `TestingApp` only when:
+- The user explicitly asks for it
+- The change is in `TestingApp/` or `TestingAppTests/` themselves
+- The flow under test is not available in GliaTestApp yet (say so when falling back)
+
+---
+
 ## Testing Infrastructure
 
 ### Snapshot Testing (Primary)
