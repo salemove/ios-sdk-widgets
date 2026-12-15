@@ -19,11 +19,10 @@ extension SecureConversations {
             let props = model.props
             ZStack {
                 SwiftUI.Color(props.style.backgroundColor)
-                    .ignoresSafeArea()
                     .background(containerHeightReader)
+                    .ignoresSafeArea()
                 VStack(spacing: 0) {
                     HeaderSwiftUI(model: model.makeHeaderModel())
-                        .ignoresSafeArea(.container, edges: .horizontal)
                     if props.isUiHidden {
                         Spacer(minLength: 0)
                     } else {
@@ -42,17 +41,28 @@ private extension SecureConversations.WelcomeViewSwiftUI {
     typealias Style = SecureConversations.WelcomeStyle
 
     func scrollView(props: Props) -> some View {
-        ScrollView {
-            content(props: props)
-                .padding(.top, 42)
-                .padding(.horizontal, Self.sideMargin)
-                .background(
-                    SwiftUI.Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { isMessageFocused = false }
-                )
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                content(props: props)
+                    .padding(.top, 42)
+                    .padding(.horizontal, Self.sideMargin)
+                    .background(
+                        SwiftUI.Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { isMessageFocused = false }
+                    )
+            }
+            .dismissingKeyboardOnScroll()
+            // Brings the send button above the keyboard, which SwiftUI does only for the editor.
+            .onReceive(
+                model.environment.notificationCenter.publisherForNotification(UIResponder.keyboardDidShowNotification)
+            ) { _ in
+                guard isMessageFocused else { return }
+                withAnimation {
+                    scrollProxy.scrollTo(ScrollTarget.messageInput, anchor: .top)
+                }
+            }
         }
-        .dismissingKeyboardOnScroll()
     }
 
     func content(props: Props) -> some View {
@@ -69,9 +79,10 @@ private extension SecureConversations.WelcomeViewSwiftUI {
             messageTitleRow(props: props)
                 .padding(.bottom, 5)
             if let messageTextViewProps = props.messageTextViewProps {
-                MessageTextView(props: messageTextViewProps, isFocused: $isMessageFocused)
+                MessageTextView(props: messageTextViewProps, text: messageText, isFocused: $isMessageFocused)
                     .frame(height: containerHeight * Self.messageHeightToScreenHeightRatio)
                     .padding(.bottom, isWarningShown ? 4 : 16)
+                    .id(ScrollTarget.messageInput)
             }
             if isWarningShown {
                 warning(text: props.warningMessage, style: props.style.messageWarningStyle)
@@ -92,6 +103,15 @@ private extension SecureConversations.WelcomeViewSwiftUI {
         }
         .maxWidth(alignment: .leading)
         .animation(.easeInOut(duration: 0.25), value: isWarningShown)
+    }
+
+    // Reads the text from the model instead of the rendered props, which are out of date
+    // right after a keystroke and would make the editor move its cursor.
+    var messageText: Binding<String> {
+        Binding(
+            get: { model.props.messageTextViewProps?.text ?? "" },
+            set: { model.props.messageTextViewProps?.textChanged($0) }
+        )
     }
 
     var containerHeightReader: some View {
@@ -194,6 +214,10 @@ private extension SecureConversations.WelcomeViewSwiftUI {
 }
 
 private extension SecureConversations.WelcomeViewSwiftUI {
+    enum ScrollTarget {
+        case messageInput
+    }
+
     struct ContainerHeightKey: PreferenceKey {
         static let defaultValue: CGFloat = 0
 

@@ -52,6 +52,7 @@ extension SecureConversations.WelcomeViewSwiftUI {
     struct Environment {
         let uiApplication: UIKitBased.UIApplication
         let uiScreen: UIKitBased.UIScreen
+        let notificationCenter: FoundationBased.NotificationCenter
     }
 }
 
@@ -59,7 +60,8 @@ extension SecureConversations.WelcomeViewSwiftUI.Environment {
     static func create(with environment: SecureConversations.WelcomeViewController.Environment) -> Self {
         .init(
             uiApplication: environment.uiApplication,
-            uiScreen: environment.uiScreen
+            uiScreen: environment.uiScreen,
+            notificationCenter: environment.notificationCenter
         )
     }
 }

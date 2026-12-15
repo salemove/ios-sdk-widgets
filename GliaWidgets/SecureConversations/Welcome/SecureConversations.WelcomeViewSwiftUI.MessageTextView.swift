@@ -9,6 +9,7 @@ extension SecureConversations.WelcomeViewSwiftUI {
         private static let editorHorizontalInset: CGFloat = 5
 
         let props: Props
+        let text: Binding<String>
         let isFocused: FocusState<Bool>.Binding
 
         var body: some View {
@@ -34,13 +35,6 @@ extension SecureConversations.WelcomeViewSwiftUI {
 private extension SecureConversations.WelcomeViewSwiftUI.MessageTextView {
     var isPlaceholderVisible: Bool {
         props.text.isEmpty && !isFocused.wrappedValue
-    }
-
-    var text: Binding<String> {
-        Binding(
-            get: { props.text },
-            set: { props.textChanged($0) }
-        )
     }
 
     func editor(style: MessageTextViewStateStyle) -> some View {
