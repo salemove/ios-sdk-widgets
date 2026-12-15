@@ -20,20 +20,13 @@ struct HeaderButtonSwiftUI: View {
             .migrationAccessibilityAddTrait(.isButton)
             .migrationAccessibilityRemoveTrait(.isImage)
             .migrationAccessibilityIdentifier(model.accessibilityIdentifier)
-            .onTapGesture {
-                if let asyncTap = model.asyncTap {
-                    Task { await asyncTap() }
-                } else {
-                    model.tap.execute()
-                }
-            }
+            .onTapGesture(perform: model.tap.execute)
     }
 }
 
 extension HeaderButtonSwiftUI {
     final class Model: ObservableObject {
         var tap: Cmd
-        var asyncTap: AsyncCmd?
         var style: HeaderButtonStyle
         var accessibilityIdentifier: String
         var size: CGSize
@@ -42,7 +35,6 @@ extension HeaderButtonSwiftUI {
 
         init(
             tap: Cmd = .nop,
-            asyncTap: AsyncCmd? = nil,
             style: HeaderButtonStyle,
             accessibilityIdentifier: String,
             size: CGSize = CGSize(width: 14, height: 14),
@@ -50,7 +42,6 @@ extension HeaderButtonSwiftUI {
             isHidden: Bool
         ) {
             self.tap = tap
-            self.asyncTap = asyncTap
             self.style = style
             self.size = size
             self.isEnabled = isEnabled
