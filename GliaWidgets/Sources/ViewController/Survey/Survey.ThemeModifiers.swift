@@ -7,18 +7,21 @@ extension SwiftUI.View {
             .setColor(UIColor(hex: style.color))
     }
 
-    @ViewBuilder
     func applyLayer(_ layer: Theme.Layer) -> some SwiftUI.View {
-        let border = RoundedRectangle(cornerRadius: layer.cornerRadius)
-            .strokeBorder(layer.borderColor.swiftUIColor(), lineWidth: layer.borderWidth)
-        if let background = layer.background {
-            self
-                .applyColorTypeBackground(background)
-                .cornerRadius(layer.cornerRadius)
-                .overlay(border)
-        } else {
-            self.overlay(border)
-        }
+        self
+            .background(layer.background.map(Survey.background))
+            .cornerRadius(layer.cornerRadius)
+            .overlay(
+                RoundedRectangle(cornerRadius: layer.cornerRadius)
+                    .strokeBorder(layer.borderColor.swiftUIColor(), lineWidth: layer.borderWidth)
+            )
+    }
+}
+
+extension Survey {
+    /// Gradients run from leading to trailing edge, as they do in the UIKit screens.
+    static func background(_ colorType: ColorType) -> Background {
+        Background(colorType, startPoint: .leading, endPoint: .trailing)
     }
 }
 

@@ -5,6 +5,8 @@ extension Survey {
         @ObservedObject var model: Model
         @FocusState private var focusedQuestionId: String?
         @SwiftUI.State private var questionsHeight: CGFloat?
+        @SwiftUI.Environment(\.sizeCategory) private var sizeCategory
+        @SwiftUI.Environment(\.verticalSizeClass) private var verticalSizeClass
 
         var body: some SwiftUI.View {
             GeometryReader { geometry in
@@ -46,7 +48,7 @@ private extension Survey.ContentView {
     @ViewBuilder
     var sheetBackground: some SwiftUI.View {
         if let background = style.layer.background {
-            Background(background)
+            Survey.background(background)
         }
     }
 
@@ -135,26 +137,39 @@ private extension Survey.ContentView {
         }
     }
 
+    // Side by side the titles of the two buttons only fit whole at accessibility sizes
+    // when the screen is wide, so in portrait the buttons take a row each.
+    var areButtonsStacked: Bool {
+        sizeCategory.isAccessibilityCategory && verticalSizeClass == .regular
+    }
+
+    @ViewBuilder
     var buttons: some SwiftUI.View {
-        HStack(spacing: 16) {
-            actionButton(
-                title: Localization.General.cancel,
-                style: style.cancelButton,
-                accessibilityIdentifier: "survey_cancel_button",
-                action: model.cancel
-            )
-            actionButton(
-                title: Localization.General.submit,
-                style: style.submitButton,
-                accessibilityIdentifier: "survey_submit_button",
-                action: {
-                    Task { await model.submit() }
-                }
-            )
+        if areButtonsStacked {
+            VStack(spacing: 16) { actionButtons }
+                .buttonBar(background: sheetBackground)
+        } else {
+            HStack(spacing: 16) { actionButtons }
+                .buttonBar(background: sheetBackground)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(Self.contentPadding)
-        .background(sheetBackground.barShadow())
+    }
+
+    @ViewBuilder
+    var actionButtons: some SwiftUI.View {
+        actionButton(
+            title: Localization.General.cancel,
+            style: style.cancelButton,
+            accessibilityIdentifier: "survey_cancel_button",
+            action: model.cancel
+        )
+        actionButton(
+            title: Localization.General.submit,
+            style: style.submitButton,
+            accessibilityIdentifier: "survey_submit_button",
+            action: {
+                Task { await model.submit() }
+            }
+        )
     }
 
     func actionButton(
@@ -170,7 +185,7 @@ private extension Survey.ContentView {
                 .padding(ActionButtonSwiftUI.edgeInsets)
                 .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
                 .background(
-                    Background(buttonStyle.background)
+                    Survey.background(buttonStyle.background)
                         .cornerRadius(buttonStyle.cornerRadius)
                         .shadow(
                             color: UIColor(hex: buttonStyle.shadow.color)
@@ -196,6 +211,13 @@ private extension Survey.ContentView {
 }
 
 private extension SwiftUI.View {
+    func buttonBar<BarBackground: SwiftUI.View>(background: BarBackground) -> some SwiftUI.View {
+        self
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Survey.ContentView.contentPadding)
+            .background(background.barShadow())
+    }
+
     func barShadow() -> some SwiftUI.View {
         shadow(color: SwiftUI.Color.black.opacity(0.15), radius: 8)
     }
