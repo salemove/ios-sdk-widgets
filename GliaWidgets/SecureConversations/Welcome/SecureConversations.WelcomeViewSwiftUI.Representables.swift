@@ -5,6 +5,7 @@ extension SecureConversations.WelcomeViewSwiftUI {
     struct FileUploadList: UIViewRepresentable {
         let props: SecureConversations.FileUploadListView.Props
         let environment: SecureConversations.FileUploadListView.Environment
+        let onTap: () -> Void
 
         func makeUIView(context: Context) -> FileUploadListContainerView {
             FileUploadListContainerView(environment: environment)
@@ -12,6 +13,7 @@ extension SecureConversations.WelcomeViewSwiftUI {
 
         func updateUIView(_ uiView: FileUploadListContainerView, context: Context) {
             uiView.props = props
+            uiView.onTap = onTap
         }
 
         @available(iOS 16.0, *)
@@ -36,6 +38,8 @@ extension SecureConversations.WelcomeViewSwiftUI {
             }
         }
 
+        var onTap: () -> Void = {}
+
         private let listView: SecureConversations.FileUploadListView
         private var reportedHeight: CGFloat = 0
 
@@ -51,6 +55,15 @@ extension SecureConversations.WelcomeViewSwiftUI {
             ])
             setContentHuggingPriority(.required, for: .vertical)
             setContentCompressionResistancePriority(.required, for: .vertical)
+
+            // Reports taps without taking them from the rows' own remove and retry buttons.
+            let tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+            tapRecognizer.cancelsTouchesInView = false
+            addGestureRecognizer(tapRecognizer)
+        }
+
+        @objc private func handleTap() {
+            onTap()
         }
 
         @available(*, unavailable)

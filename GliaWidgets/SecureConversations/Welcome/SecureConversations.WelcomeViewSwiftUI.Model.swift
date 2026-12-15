@@ -16,19 +16,17 @@ extension SecureConversations.WelcomeViewSwiftUI.Model {
     func makeHeaderModel() -> HeaderSwiftUI.Model {
         let headerProps = props.headerProps
         let backButton = headerProps.backButton.map {
-            HeaderButtonSwiftUI.Model(
-                tap: Self.command(for: $0.tap),
+            Self.makeHeaderButtonModel(
+                tap: $0.tap,
                 style: $0.style,
                 accessibilityIdentifier: "header_back_button",
-                isEnabled: true,
                 isHidden: false
             )
         }
-        let closeButton = HeaderButtonSwiftUI.Model(
-            tap: headerProps.closeButton.map { Self.command(for: $0.tap) } ?? .nop,
+        let closeButton = Self.makeHeaderButtonModel(
+            tap: headerProps.closeButton?.tap ?? .nop,
             style: headerProps.closeButton?.style ?? headerProps.style.closeButton,
             accessibilityIdentifier: "header_close_button",
-            isEnabled: true,
             isHidden: headerProps.closeButton == nil
         )
         let endButton = ActionButtonSwiftUI.Model(
@@ -49,13 +47,25 @@ extension SecureConversations.WelcomeViewSwiftUI.Model {
         )
     }
 
-    private static func command(for tap: ActionButton.Tap) -> Cmd {
+    private static func makeHeaderButtonModel(
+        tap: ActionButton.Tap,
+        style: HeaderButtonStyle,
+        accessibilityIdentifier: String,
+        isHidden: Bool
+    ) -> HeaderButtonSwiftUI.Model {
+        let model = HeaderButtonSwiftUI.Model(
+            style: style,
+            accessibilityIdentifier: accessibilityIdentifier,
+            isEnabled: true,
+            isHidden: isHidden
+        )
         switch tap {
         case let .sync(command):
-            return command
+            model.tap = command
         case let .async(command):
-            return Cmd { Task { await command() } }
+            model.asyncTap = command
         }
+        return model
     }
 }
 

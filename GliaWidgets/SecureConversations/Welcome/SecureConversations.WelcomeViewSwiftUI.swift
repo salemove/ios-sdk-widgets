@@ -92,7 +92,8 @@ private extension SecureConversations.WelcomeViewSwiftUI {
             }
             FileUploadList(
                 props: props.fileUploadListProps,
-                environment: .create(with: model.environment)
+                environment: .create(with: model.environment),
+                onTap: { isMessageFocused = false }
             )
             .padding(.bottom, props.fileUploadListProps.uploads.isEmpty ? 0 : 16)
             if let sendMessageButton = props.sendMessageButton {
