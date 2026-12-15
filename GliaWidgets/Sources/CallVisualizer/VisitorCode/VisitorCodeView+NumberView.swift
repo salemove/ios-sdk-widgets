@@ -10,9 +10,9 @@ extension CallVisualizer.VisitorCodeView {
                 .setFont(style.numberFont, textStyle: style.numberStyle)
                 .setColor(style.numberColor)
                 .lineLimit(1)
-                .maxWidth()
-                .height(60)
-                .applyColorTypeBackground(style.backgroundColor)
+                .frame(maxWidth: .infinity, minHeight: 60)
+                // UIKit draws `ColorType` gradients from left to right.
+                .background(Background(style.backgroundColor, startPoint: .leading, endPoint: .trailing))
                 .cornerRadius(style.cornerRadius)
                 .overlay(
                     RoundedRectangle(cornerRadius: style.cornerRadius)

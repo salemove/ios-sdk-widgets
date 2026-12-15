@@ -17,33 +17,26 @@ extension CallVisualizer {
 }
 
 private extension CallVisualizer.VisitorCodeView {
-    // VoiceOver order of the UIKit implementation: title, close button,
-    // visitor code, 'powered by' and refresh button.
-    enum AccessibilityOrder {
-        static let title: Double = 5
-        static let closeButton: Double = 4
-        static let visitorCode: Double = 3
-        static let poweredBy: Double = 2
-        static let refreshButton: Double = 1
-    }
-
     var style: VisitorCodeStyle { model.theme.visitorCode }
 
     @ViewBuilder
     func cardView() -> some View {
-        VStack(spacing: 24) {
-            titleView()
-            stateView()
-            poweredByView()
-        }
-        .padding(.init(top: 24, leading: 24, bottom: 21, trailing: 24))
-        .maxWidth()
-        .applyColorTypeBackground(style.backgroundColor)
-        .cornerRadius(style.cornerRadius)
-        .overlay(
-            RoundedRectangle(cornerRadius: style.cornerRadius)
-                .stroke(style.borderColor.swiftUIColor(), lineWidth: style.borderWidth)
-        )
+        // The hidden copy sizes the card: it takes its natural height until the container
+        // runs out, from where on the visible copy scrolls instead of being cut off.
+        cardContent()
+            .hidden()
+            .frame(minHeight: 0)
+            .overlay(
+                ScrollView {
+                    cardContent()
+                }
+            )
+            .background(gradientBackground(style.backgroundColor))
+            .cornerRadius(style.cornerRadius)
+            .overlay(
+                RoundedRectangle(cornerRadius: style.cornerRadius)
+                    .stroke(style.borderColor.swiftUIColor(), lineWidth: style.borderWidth)
+            )
         .overlay(alignment: .bottomTrailing) {
             if !model.isEmbedded {
                 closeButton()
@@ -59,17 +52,31 @@ private extension CallVisualizer.VisitorCodeView {
     }
 
     @ViewBuilder
+    func cardContent() -> some View {
+        VStack(spacing: 24) {
+            titleView()
+            stateView()
+            poweredByView()
+        }
+        .padding(.init(top: 24, leading: 24, bottom: 21, trailing: 24))
+        .maxWidth()
+    }
+
+    // UIKit draws `ColorType` gradients from left to right.
+    func gradientBackground(_ colorType: ColorType) -> Background {
+        Background(colorType, startPoint: .leading, endPoint: .trailing)
+    }
+
+    @ViewBuilder
     func titleView() -> some View {
         Text(model.title)
             .setFont(style.titleFont, textStyle: style.titleTextStyle)
             .setColor(style.titleColor)
             .multilineTextAlignment(.center)
-            .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .maxWidth()
             .migrationAccessibilityIdentifier(model.titleAccessibilityIdentifier)
             .migrationAccessibilityHint(model.titleAccessibilityHint)
-            .accessibilitySortPriority(AccessibilityOrder.title)
     }
 
     @ViewBuilder
@@ -93,7 +100,6 @@ private extension CallVisualizer.VisitorCodeView {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilitySortPriority(AccessibilityOrder.visitorCode)
     }
 
     @ViewBuilder
@@ -106,10 +112,10 @@ private extension CallVisualizer.VisitorCodeView {
             Text(buttonStyle.title)
                 .setFont(buttonStyle.titleFont, textStyle: buttonStyle.textStyle)
                 .setColor(buttonStyle.titleColor)
-                .lineLimit(1)
-                .maxWidth()
-                .height(40)
-                .applyColorTypeBackground(buttonStyle.backgroundColor)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(gradientBackground(buttonStyle.backgroundColor))
                 .cornerRadius(buttonStyle.cornerRaidus ?? 0)
                 .overlay(
                     RoundedRectangle(cornerRadius: buttonStyle.cornerRaidus ?? 0)
@@ -129,7 +135,6 @@ private extension CallVisualizer.VisitorCodeView {
         .migrationAccessibilityIdentifier("visitor_code_refresh_button")
         .migrationAccessibilityLabel(Localization.CallVisualizer.VisitorCode.Refresh.Accessibility.label)
         .migrationAccessibilityHint(Localization.CallVisualizer.VisitorCode.Refresh.Accessibility.hint)
-        .accessibilitySortPriority(AccessibilityOrder.refreshButton)
     }
 
     @ViewBuilder
@@ -150,7 +155,6 @@ private extension CallVisualizer.VisitorCodeView {
         .migrationAccessibilityIdentifier("visitor_code_alert_close_button")
         .migrationAccessibilityLabel(Localization.General.Close.accessibility)
         .migrationAccessibilityHint(Localization.CallVisualizer.VisitorCode.Close.Accessibility.hint)
-        .accessibilitySortPriority(AccessibilityOrder.closeButton)
     }
 
     @ViewBuilder
@@ -159,11 +163,12 @@ private extension CallVisualizer.VisitorCodeView {
             style: style.poweredBy,
             containerHeight: poweredByHeight
         )
+        // Shrinks the text at large Dynamic Type sizes instead of truncating it.
+        .minimumScaleFactor(0.5)
         .maxWidth()
         .accessibilityElement(children: .combine)
         .opacity(model.isPoweredByShown ? 1 : 0)
         .migrationAccessibilityHidden(!model.isPoweredByShown)
-        .accessibilitySortPriority(AccessibilityOrder.poweredBy)
     }
 }
 
