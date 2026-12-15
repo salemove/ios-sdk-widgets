@@ -23,6 +23,24 @@ struct AlertContentView: View {
 
 private extension AlertContentView {
     var card: some View {
+        // The hidden copy sizes the card: it takes its natural height until the screen
+        // runs out, from where on the visible copy scrolls instead of being cut off.
+        cardContent
+            .hidden()
+            .frame(minHeight: 0)
+            .overlay(
+                ScrollView {
+                    cardContent
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
+            )
+            .background(cardBackground)
+            .overlay(closeButton, alignment: .bottomTrailing)
+            .accessibilityElement(children: .contain)
+            .migrationAccessibilityIdentifier(content.accessibilityIdentifier ?? "")
+    }
+
+    var cardContent: some View {
         VStack(spacing: 0) {
             VStack(spacing: 16) {
                 topContent
@@ -38,19 +56,17 @@ private extension AlertContentView {
         }
         .padding(Self.contentInsets)
         .maxWidth()
-        .background(
-            Background(style.backgroundColor)
-                .cornerRadius(Self.cornerRadius)
-                .shadow(
-                    color: SwiftUI.Color.black.opacity(0.2),
-                    radius: 30,
-                    x: 0,
-                    y: 10
-                )
-        )
-        .overlay(closeButton, alignment: .bottomTrailing)
-        .accessibilityElement(children: .contain)
-        .migrationAccessibilityIdentifier(content.accessibilityIdentifier ?? "")
+    }
+
+    var cardBackground: some View {
+        alertBackground(style.backgroundColor)
+            .cornerRadius(Self.cornerRadius)
+            .shadow(
+                color: SwiftUI.Color.black.opacity(0.2),
+                radius: 30,
+                x: 0,
+                y: 10
+            )
     }
 
     var topContent: some View {
@@ -164,7 +180,7 @@ private extension AlertContentView {
         case let .fill(color):
             image.setColor(color)
         case .gradient:
-            image.background(Background(style.closeButtonColor))
+            image.background(alertBackground(style.closeButtonColor))
         }
     }
 }
@@ -216,7 +232,7 @@ private struct AlertActionButton: View {
     }
 
     private var background: some View {
-        Background(props.style.backgroundColor)
+        alertBackground(props.style.backgroundColor)
             .cornerRadius(cornerRadius)
             .shadow(
                 color: (props.style.shadowColor ?? .clear).swiftUIColor().opacity(shadowOpacity),
@@ -241,6 +257,11 @@ private struct AlertButtonStyle: ButtonStyle {
     func makeBody(configuration: ButtonStyleConfiguration) -> some View {
         configuration.label
     }
+}
+
+/// Alert gradients run from the leading to the trailing edge.
+private func alertBackground(_ colorType: ColorType) -> Background {
+    Background(colorType, startPoint: .leading, endPoint: .trailing)
 }
 
 private extension NSTextAlignment {
