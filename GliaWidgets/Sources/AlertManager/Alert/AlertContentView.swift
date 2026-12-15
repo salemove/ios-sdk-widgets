@@ -17,8 +17,6 @@ struct AlertContentView: View {
         card
             .padding(Self.minimumEdgeSpacing)
             .maxSize()
-            // The UIKit alert did not move with the keyboard.
-            .ignoresSafeArea(.keyboard)
     }
 }
 
