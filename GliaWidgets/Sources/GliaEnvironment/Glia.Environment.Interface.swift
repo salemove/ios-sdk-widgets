@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 @_spi(GliaWidgets) internal import GliaCoreSDK
 
@@ -82,7 +81,11 @@ extension Glia.Environment {
 }
 
 extension Glia.Environment {
+    /// Call audio output, owned by Core. Core keeps the visitor's speaker choice for the whole
+    /// engagement and puts it back on each new call, such as the call after a transfer.
     struct AudioSession {
-        var overrideOutputAudioPort: (AVAudioSession.PortOverride) throws -> Void
+        /// Turns the speaker on or off, and returns where call audio plays afterwards.
+        var setSpeakerEnabled: (Bool) async -> CoreSdkClient.AudioOutputRoute
+        var currentOutputRoute: () async -> CoreSdkClient.AudioOutputRoute
     }
 }

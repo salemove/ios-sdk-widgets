@@ -1,5 +1,4 @@
 import Foundation
-import AVFoundation
 @_spi(GliaWidgets) internal import GliaCoreSDK
 
 extension Glia.Environment {
@@ -61,5 +60,8 @@ extension Glia.Environment {
 }
 
 extension Glia.Environment.AudioSession {
-    static let live = Self(overrideOutputAudioPort: AVAudioSession.sharedInstance().overrideOutputAudioPort(_:))
+    static let live = Self(
+        setSpeakerEnabled: { await GliaCore.sharedInstanceForWidgets.setSpeakerEnabledForWidgets($0) },
+        currentOutputRoute: { await GliaCore.sharedInstanceForWidgets.currentAudioOutputRouteForWidgets() }
+    )
 }

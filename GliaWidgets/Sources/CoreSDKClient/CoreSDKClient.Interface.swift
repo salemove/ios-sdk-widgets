@@ -201,6 +201,7 @@ extension CoreSdkClient {
     typealias Attachment = GliaCoreSDK.Attachment
     typealias AttachmentType = GliaCoreSDK.AttachmentType
     typealias AudioStreamable = GliaCoreSDK.AudioStreamable
+    typealias AudioOutputRoute = GliaCoreSDK.AudioOutputRoute
     typealias AudioStreamAddedBlock = GliaCoreSDK.AudioStreamAddedBlock
     typealias CameraDevice = GliaCoreSDK.CameraDevice
     typealias EngagementFile = GliaCoreSDK.EngagementFile

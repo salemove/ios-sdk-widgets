@@ -1,6 +1,5 @@
 @_spi(GliaWidgets) internal import GliaCoreSDK
 import Foundation
-import AVFoundation
 
 enum CallKind {
     case audio
@@ -108,9 +107,10 @@ class Call {
     let audio = MediaChannel<CoreSdkClient.AudioStreamable>()
     let video = MediaChannel<CoreSdkClient.VideoStreamable>()
     let isVisitorOnHold = ObservableValue<Bool>(with: false)
+    /// Whether call audio plays through the built-in speaker, as Core last reported.
+    let isSpeakerOn = ObservableValue<Bool>(with: false)
 
     var environment: Environment
-    private(set) var audioPortOverride = AVAudioSession.PortOverride.none
     private(set) var hasVisitorMutedAudio: Bool
     private(set) var hasVisitorTurnedOffVideo: Bool
 
@@ -126,6 +126,7 @@ class Call {
         audio.stream.value = .none
         video.stream.value = .none
         state.value = .connecting
+        refreshSpeaker()
     }
 
     func upgrade(to offer: CoreSdkClient.MediaUpgradeOffer) {
@@ -140,6 +141,8 @@ class Call {
             with: stream,
             isRemote: stream.isRemote
         )
+        // Core puts the speaker choice back on each new call before its streams arrive.
+        refreshSpeaker()
 
         if stream.isRemote {
             stream.onHold = { [weak self] in
@@ -211,24 +214,18 @@ class Call {
     }
 
     func toggleSpeaker() {
-        let newOverride: AVAudioSession.PortOverride = {
-            switch audioPortOverride {
-            case .none:
-                return .speaker
-            case .speaker:
-                return .none
-            @unknown default:
-                return .none
-            }
-        }()
+        let isEnabled = !isSpeakerOn.value
+        Task { @MainActor [weak self, audioSession = environment.audioSession] in
+            let route = await audioSession.setSpeakerEnabled(isEnabled)
+            self?.isSpeakerOn.value = route == .speaker
+        }
+    }
 
-        let session = environment.audioSession
-
-        do {
-            try session.overrideOutputAudioPort(newOverride)
-            audioPortOverride = newOverride
-        } catch {
-            assertionFailure(error.localizedDescription)
+    /// Reads where call audio plays back from Core.
+    private func refreshSpeaker() {
+        Task { @MainActor [weak self, audioSession = environment.audioSession] in
+            let route = await audioSession.currentOutputRoute()
+            self?.isSpeakerOn.value = route == .speaker
         }
     }
 
