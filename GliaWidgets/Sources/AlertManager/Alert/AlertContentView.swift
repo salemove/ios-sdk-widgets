@@ -17,6 +17,7 @@ struct AlertContentView: View {
         card
             .padding(Self.minimumEdgeSpacing)
             .maxSize()
+            // The UIKit alert did not move with the keyboard.
             .ignoresSafeArea(.keyboard)
     }
 }
@@ -27,6 +28,7 @@ private extension AlertContentView {
         // runs out, from where on the visible copy scrolls instead of being cut off.
         cardContent
             .hidden()
+            // Lets the hidden copy shrink to the proposed height.
             .frame(minHeight: 0)
             .overlay(
                 ScrollView {
@@ -72,7 +74,7 @@ private extension AlertContentView {
     var topContent: some View {
         VStack(spacing: 16) {
             if let titleImage = content.titleImage {
-                SwiftUI.Image(uiImage: titleImage)
+                titleImage.asSwiftUIImage()
                     .resizable()
                     .fit()
                     .frame(width: Self.titleImageSize, height: Self.titleImageSize)
@@ -108,15 +110,19 @@ private extension AlertContentView {
             Text(text)
                 .setFont(font, textStyle: textStyle)
                 .setColor(color)
-                .multilineTextAlignment(alignment.textAlignment)
-                .maxWidth(alignment: alignment.frameAlignment)
+                .multilineTextAlignment(alignment.swiftUIAlignment.text)
+                .maxWidth(alignment: alignment.swiftUIAlignment.frame)
         } else {
-            // An empty label still takes its slot in the stack, keeping
-            // the spacing around it the same as with a populated one.
-            SwiftUI.Color.clear
-                .height(0)
-                .migrationAccessibilityHidden(true)
+            emptySlot
         }
+    }
+
+    /// An empty label or action row still takes its slot in the stack, keeping
+    /// the spacing around it the same as with a populated one.
+    var emptySlot: some View {
+        SwiftUI.Color.clear
+            .height(0)
+            .migrationAccessibilityHidden(true)
     }
 
     var linkButtons: some View {
@@ -125,24 +131,24 @@ private extension AlertContentView {
                 AlertActionButton(props: props)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
     var actions: some View {
         if content.actions.isEmpty {
-            SwiftUI.Color.clear
-                .height(0)
-                .migrationAccessibilityHidden(true)
+            emptySlot
         } else if style.actionAxis == .vertical {
             VStack(spacing: 11) {
                 ForEach(Array(content.actions.reversed().enumerated()), id: \.offset) { _, props in
                     AlertActionButton(props: props)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         } else {
             HStack(spacing: 11) {
                 ForEach(Array(content.actions.enumerated()), id: \.offset) { _, props in
-                    AlertActionButton(props: props, fillsAvailableHeight: true)
+                    AlertActionButton(props: props)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -159,65 +165,52 @@ private extension AlertContentView {
     @ViewBuilder
     var closeButton: some View {
         if content.showsCloseButton {
+            // A real button keeps VoiceOver reading the close button after the title
+            // and message; with a tap gesture on the image it is read first.
             SwiftUI.Button {
                 Task { await content.closeTapped?() }
             } label: {
-                closeButtonImage
+                Asset.alertClose.image.asSwiftUIImage()
+                    .applyColorTypeForeground(style.closeButtonColor)
                     .frame(width: Self.closeButtonSize, height: Self.closeButtonSize)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(AlertButtonStyle())
+            .buttonStyle(.plain)
             .padding(Self.closeButtonInset)
             .migrationAccessibilityLabel(Localization.General.close)
             .migrationAccessibilityIdentifier("alert_close_button")
-        }
-    }
-
-    @ViewBuilder
-    var closeButtonImage: some View {
-        let image = Asset.alertClose.image.asSwiftUIImage()
-        switch style.closeButtonColor {
-        case let .fill(color):
-            image.setColor(color)
-        case .gradient:
-            image.background(alertBackground(style.closeButtonColor))
         }
     }
 }
 
 private struct AlertActionButton: View {
     let props: ActionButton.Props
-    var fillsAvailableHeight = false
-
-    private static let contentInsets = EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
 
     var body: some View {
-        SwiftUI.Button(action: tap) {
-            Text(props.style.title)
-                .setFont(props.style.titleFont, textStyle: props.style.textStyle)
-                .setColor(props.style.titleColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.1)
-                .padding(Self.contentInsets)
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: props.height,
-                    maxHeight: fillsAvailableHeight ? .infinity : nil
-                )
-                .background(background)
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .stroke(
-                            (props.style.borderColor ?? .clear).swiftUIColor(),
-                            lineWidth: props.style.borderWidth ?? 0
-                        )
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(AlertButtonStyle())
-        .migrationAccessibilityLabel(props.style.title)
-        .migrationAccessibilityHint(props.style.accessibility.hint)
-        .migrationAccessibilityIdentifier(props.accessibilityIdentifier)
+        Text(props.style.title)
+            .setFont(props.style.titleFont, textStyle: props.style.textStyle)
+            .setColor(props.style.titleColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.1)
+            .padding(ActionButtonSwiftUI.edgeInsets)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: props.height,
+                maxHeight: .infinity
+            )
+            .background(background)
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(
+                        (props.style.borderColor ?? .clear).swiftUIColor(),
+                        lineWidth: props.style.borderWidth ?? 0
+                    )
+            )
+            .contentShape(Rectangle())
+            .migrationAccessibilityHint(props.style.accessibility.hint)
+            .migrationAccessibilityIdentifier(props.accessibilityIdentifier)
+            .migrationAccessibilityAddTrait(.isButton)
+            .onTapGesture(perform: tap)
     }
 
     private var cornerRadius: CGFloat {
@@ -252,32 +245,17 @@ private struct AlertActionButton: View {
     }
 }
 
-/// Keeps the label unchanged while pressed, as the alert buttons have no highlighted state.
-private struct AlertButtonStyle: ButtonStyle {
-    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
-        configuration.label
-    }
-}
-
 /// Alert gradients run from the leading to the trailing edge.
 private func alertBackground(_ colorType: ColorType) -> Background {
     Background(colorType, startPoint: .leading, endPoint: .trailing)
 }
 
 private extension NSTextAlignment {
-    var textAlignment: TextAlignment {
+    var swiftUIAlignment: (text: TextAlignment, frame: Alignment) {
         switch self {
-        case .center: return .center
-        case .right: return .trailing
-        default: return .leading
-        }
-    }
-
-    var frameAlignment: Alignment {
-        switch self {
-        case .center: return .center
-        case .right: return .trailing
-        default: return .leading
+        case .center: return (.center, .center)
+        case .right: return (.trailing, .trailing)
+        default: return (.leading, .leading)
         }
     }
 }

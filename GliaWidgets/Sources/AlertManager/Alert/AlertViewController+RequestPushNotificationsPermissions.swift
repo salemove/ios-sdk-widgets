@@ -12,14 +12,10 @@ extension AlertViewController {
             showsPoweredBy: conf.showsPoweredBy
         )
 
-        let alertStyle = viewFactory.theme.alert
-        var declineButtonStyle = alertStyle.negativeAction
-        declineButtonStyle.title = conf.negativeTitle
-        declineButtonStyle.accessibility.hint = conf.negativeAccessibilityHint
-
-        var acceptButtonStyle = alertStyle.positiveAction
-        acceptButtonStyle.title = conf.positiveTitle
-        acceptButtonStyle.accessibility.hint = conf.positiveAccessibilityHint
+        let (declineButtonStyle, acceptButtonStyle) = actionStyles(
+            for: conf,
+            negative: viewFactory.theme.alert.negativeAction
+        )
 
         let declineButton = ActionButton.Props(
             style: declineButtonStyle,

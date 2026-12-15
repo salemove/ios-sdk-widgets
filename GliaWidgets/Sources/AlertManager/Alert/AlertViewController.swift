@@ -65,7 +65,7 @@ class AlertViewController: UIViewController, Replaceable {
         alertHostingController = hostingController
 
         addChild(hostingController)
-        guard let alertView = hostingController.view else { return }
+        let alertView: UIView = hostingController.view
         alertView.backgroundColor = .clear
         view.addSubview(alertView)
         hostingController.didMove(toParent: self)

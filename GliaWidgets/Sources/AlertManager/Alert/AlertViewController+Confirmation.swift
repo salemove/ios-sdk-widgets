@@ -11,19 +11,11 @@ extension AlertViewController {
             with: conf,
             accessibilityIdentifier: accessibilityIdentifier
         )
-        let alertStyle = viewFactory.theme.alert
-        var negativeButtonStyle = alertStyle.negativeNeutralAction
-        var positiveButtonStyle = alertStyle.positiveAction
-
-        if conf.switchButtonBackgroundColors {
-            negativeButtonStyle = alertStyle.positiveAction
-            positiveButtonStyle = alertStyle.negativeNeutralAction
-        }
-
-        negativeButtonStyle.title = conf.negativeTitle
-        negativeButtonStyle.accessibility.hint = conf.negativeAccessibilityHint
-        positiveButtonStyle.title = conf.positiveTitle
-        positiveButtonStyle.accessibility.hint = conf.positiveAccessibilityHint
+        let (negativeButtonStyle, positiveButtonStyle) = actionStyles(
+            for: conf,
+            negative: viewFactory.theme.alert.negativeNeutralAction,
+            switchingBackgroundColors: conf.switchButtonBackgroundColors
+        )
 
         let confirmButton = ActionButton.Props(
             style: negativeButtonStyle,
@@ -58,19 +50,11 @@ extension AlertViewController {
                 dismissed?()
             }
         }
-        let alertStyle = viewFactory.theme.alert
-        var negativeButtonStyle = alertStyle.negativeAction
-        var positiveButtonStyle = alertStyle.positiveAction
-
-        if conf.switchButtonBackgroundColors {
-            negativeButtonStyle = alertStyle.positiveAction
-            positiveButtonStyle = alertStyle.negativeAction
-        }
-
-        negativeButtonStyle.title = conf.negativeTitle
-        negativeButtonStyle.accessibility.hint = conf.negativeAccessibilityHint
-        positiveButtonStyle.title = conf.positiveTitle
-        positiveButtonStyle.accessibility.hint = conf.positiveAccessibilityHint
+        let (negativeButtonStyle, positiveButtonStyle) = actionStyles(
+            for: conf,
+            negative: viewFactory.theme.alert.negativeAction,
+            switchingBackgroundColors: conf.switchButtonBackgroundColors
+        )
 
         let declineButton = ActionButton.Props(
             style: negativeButtonStyle,
@@ -93,6 +77,21 @@ extension AlertViewController {
 
         content.actions = [declineButton, confirmButton]
         return content
+    }
+
+    func actionStyles(
+        for conf: ConfirmationAlertConfiguration,
+        negative: ActionButtonStyle,
+        switchingBackgroundColors: Bool = false
+    ) -> (negative: ActionButtonStyle, positive: ActionButtonStyle) {
+        let positive = viewFactory.theme.alert.positiveAction
+        var negativeStyle = switchingBackgroundColors ? positive : negative
+        var positiveStyle = switchingBackgroundColors ? negative : positive
+        negativeStyle.title = conf.negativeTitle
+        negativeStyle.accessibility.hint = conf.negativeAccessibilityHint
+        positiveStyle.title = conf.positiveTitle
+        positiveStyle.accessibility.hint = conf.positiveAccessibilityHint
+        return (negativeStyle, positiveStyle)
     }
 
     private func makeAlertContent(
