@@ -20,8 +20,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "TwilioVoice",
-            url: "https://github.com/twilio/twilio-voice-ios/releases/download/6.8.0/TwilioVoice.xcframework.zip",
-            checksum: "298ff9bae7eb434e911dd14a2d40c3582dc97133d3e3dbbe23f2088726301ddf"
+            url: "https://github.com/twilio/twilio-voice-ios/releases/download/7.1.0/TwilioVoice.xcframework.zip",
+            checksum: "aefed136b4db8a7a525f72b1ed4bda6e09b6fd637ad1c11d06020f15f0ba63bd"
         ),
         .binaryTarget(
             name: "WebRTC",
@@ -30,8 +30,8 @@ let package = Package(
         ),
         .binaryTarget(
             name: "GliaCoreSDK",
-            url: "https://github.com/salemove/ios-bundle/releases/download/4.1.1/GliaCoreSDK.xcframework.zip",
-            checksum: "d257e3a2a3c7e24cb0a29305eff6ab27a7209ab854b2d8cb980cb62371d9c205"
+            url: "https://github.com/salemove/ios-bundle/releases/download/4.1.2/GliaCoreSDK.xcframework.zip",
+            checksum: "6bf43be1e0076322d02aabda1d05f7c48f2a68572c782caa710fbddf30b17623"
         ),
         .binaryTarget(
             name: "GliaWidgetsSDKXcf",

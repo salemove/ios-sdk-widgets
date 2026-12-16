@@ -20,8 +20,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "TwilioVoice",
-            url: "https://github.com/twilio/twilio-voice-ios/releases/download/6.8.0/TwilioVoice.xcframework.zip",
-            checksum: "298ff9bae7eb434e911dd14a2d40c3582dc97133d3e3dbbe23f2088726301ddf"
+            url: "https://github.com/twilio/twilio-voice-ios/releases/download/7.1.0/TwilioVoice.xcframework.zip",
+            checksum: "aefed136b4db8a7a525f72b1ed4bda6e09b6fd637ad1c11d06020f15f0ba63bd"
         ),
         .binaryTarget(
             name: "WebRTC",
