@@ -10,6 +10,7 @@ struct AlertContentView: View {
     private static let titleImageSize: CGFloat = 32
     private static let closeButtonSize: CGFloat = 30
     private static let closeButtonInset: CGFloat = 10
+    /// The UIKit row was as tall as its 18 pt logo.
     private static let poweredByLogoHeight: CGFloat = 18
     @ScaledMetric private var poweredByScale: CGFloat = 1
 
@@ -156,17 +157,10 @@ private extension AlertContentView {
     var poweredBy: some View {
         PoweredByView(
             style: style.poweredBy,
-            containerHeight: poweredByHeight
+            containerHeight: Self.poweredByLogoHeight * poweredByScale
         )
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    /// The UIKit row was as tall as its logo or its label, whichever was taller.
-    var poweredByHeight: CGFloat {
-        max(
-            Self.poweredByLogoHeight,
-            (style.poweredBy.font.lineHeight * poweredByScale).rounded(.up)
-        )
+        // At the largest text sizes the label shrinks to fit instead of being cut off.
+        .minimumScaleFactor(0.5)
     }
 
     @ViewBuilder
