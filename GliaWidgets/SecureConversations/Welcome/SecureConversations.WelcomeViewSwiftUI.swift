@@ -177,6 +177,7 @@ private extension SecureConversations.WelcomeViewSwiftUI {
                 self.filePickerButton(filePickerButton, style: props.style.filePickerButtonStyle)
             }
         }
+        .frame(minHeight: Self.filePickerButtonSize)
     }
 
     func filePickerButton(
