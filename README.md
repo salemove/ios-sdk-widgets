@@ -8,9 +8,9 @@ Glia Technologies
 
 ## Requirements
 
-- iOS 14+
-- [Xcode 15.1+](https://developer.apple.com/xcode/)
-- Swift 5.3
+- iOS 15.1+
+- [Xcode 26+](https://developer.apple.com/xcode/)
+- Swift 6.2+
 - [Git LFS](https://git-lfs.github.com/)
 
 To build the Example application, follow the instructions below:

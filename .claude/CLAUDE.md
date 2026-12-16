@@ -70,7 +70,7 @@ data flow through the Core SDK. The Glia libraries it embeds:
 ### Framework Type
 - **Distribution:** Swift Framework (source + binary XCFramework)
 - **Deployment Target:** iOS 15.1+
-- **Swift Version:** 5.3+
+- **Swift Version:** Swift 6.2+ compiler (Xcode 26+), Swift 5 language mode
 - **UI Frameworks:** SwiftUI + UIKit (hybrid approach)
 
 ### Core Architectural Patterns
