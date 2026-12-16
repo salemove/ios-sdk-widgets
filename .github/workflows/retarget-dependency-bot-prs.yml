@@ -1,0 +1,42 @@
+# Dependency bots open their pull requests against the default branch, master.
+# Changes go to development first, so those pull requests are pointed there as
+# soon as they open.
+#
+# Only the bots listed below are retargeted. Other bots, such as the one that
+# opens the release pull requests to master, are left alone.
+#
+# pull_request_target, not pull_request: the token of a pull_request run that
+# Dependabot starts is read-only. The job checks out nothing and runs no code
+# from the pull request. The workflow file is read from the target branch, so
+# a change here acts only once it has reached master.
+name: Retarget dependency bot PRs to development
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  change_target_branch:
+    # `snyk-io[bot]` is the Snyk GitHub App; `snyk-bot` is the account older
+    # Snyk integrations use.
+    if: >-
+      contains(fromJSON('["snyk-io[bot]", "snyk-bot", "dependabot[bot]"]'), github.event.pull_request.user.login)
+      && github.event.pull_request.base.ref != 'development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      contents: read
+    steps:
+      - name: Change the target branch to development
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CURRENT_BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --base development
+          echo "Pull request #$PR_NUMBER moved from $CURRENT_BASE_BRANCH to development." >> "$GITHUB_STEP_SUMMARY"
