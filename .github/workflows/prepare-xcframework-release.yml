@@ -45,6 +45,8 @@ jobs:
             BUILD_LIBRARY_FOR_DISTRIBUTION=YES | xcpretty
         shell: bash
 
+      # GliaCoreSDK from 4.1.2 on and TwilioVoice 7.1.0 ship no Intel simulator
+      # slice, so the simulator framework is built for Apple silicon only.
       - name: Archieve iphonesimulator
         run: |
           xcodebuild archive \
@@ -53,7 +55,8 @@ jobs:
             -sdk iphonesimulator \
             -archivePath "xcf/${{ github.event.inputs.product_name }}-iossimulator.xcarchive" \
             SKIP_INSTALL=NO \
-            BUILD_LIBRARY_FOR_DISTRIBUTION=YES | xcpretty
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            EXCLUDED_ARCHS=x86_64 | xcpretty
         shell: bash
 
       - name: Create xcframework
