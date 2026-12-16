@@ -159,6 +159,8 @@ private extension CallVisualizer.VisitorCodeView {
             // The row grows with larger text but, as in UIKit, never gets smaller than the logo.
             containerHeight: max(18, poweredByHeight)
         )
+        // Shrinks the text at large Dynamic Type sizes instead of truncating it.
+        .minimumScaleFactor(0.5)
         .accessibilityElement(children: .combine)
         .opacity(model.isPoweredByShown ? 1 : 0)
         .migrationAccessibilityHidden(!model.isPoweredByShown)
