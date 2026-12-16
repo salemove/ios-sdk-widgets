@@ -10,7 +10,7 @@ name: Pull request
 on:
   pull_request:
   workflow_dispatch:
-  # deployment.yml runs these checks before tagging a release.
+  # release.yml runs these checks before building a release.
   workflow_call:
 
 permissions:

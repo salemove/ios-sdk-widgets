@@ -1,9 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+
 SEMVER=$1
 CHECKSUM=$2
-BRANCH_NAME=$3
-
-git checkout -b "$BRANCH_NAME"
-git push origin "$BRANCH_NAME":"$BRANCH_NAME"
 
 # This script takes template file from templates/Package.swift
 # and replaces next placeholders:
@@ -37,6 +36,3 @@ sed -i '' "s/\${CORE_SDK_SEMVER}/${CORE_SDK_SEMVER}/g" "Package.swift"
 sed -i '' "s/\${CORE_SDK_CHECKSUM}/${CORE_SDK_CHECKSUM}/g" "Package.swift"
 sed -i '' "s/\${WIDGETS_SDK_SEMVER}/${SEMVER}/g" "Package.swift"
 sed -i '' "s/\${WIDGETS_SDK_CHECKSUM}/${CHECKSUM}/g" "Package.swift"
-
-# Commits and pushes the changes.
-git add .
