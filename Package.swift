@@ -39,11 +39,6 @@ let package = Package(
             checksum: "0f16b93e19297452fd7f40f428cbac062427101792da65b91f31fea088ad7dc2"
         ),
         .binaryTarget(
-            name: "GliaOpenTelemetry",
-            url: "https://github.com/salemove/ios-telemetry-bundle/releases/download/1.1.1/GliaOpenTelemetry.xcframework.zip",
-            checksum: "89914f3366e686991f96454b5e0c970a31a1e84c58d62704bf3f94cb84349d48"
-        ),
-        .binaryTarget(
             name: "PhoenixChannelsClient",
             url: "https://github.com/salemove/phoenix-channels-kmm-bundle/releases/download/2.0.0/PhoenixChannelsClient.xcframework.zip",
             checksum: "2a04b76aeb443f4bdf39129ad8dd5af02bf5206e0bb7f82da4230e54a4f058b1"
@@ -53,7 +48,6 @@ let package = Package(
             dependencies: [
                 .target(name: "TwilioVoice"),
                 .target(name: "WebRTC"),
-                .target(name: "GliaOpenTelemetry"),
                 .target(name: "PhoenixChannelsClient"),
                 .target(name: "GliaCoreSDK")
             ],
@@ -74,8 +68,7 @@ let package = Package(
                 "TwilioVoice",
                 "WebRTC",
                 "GliaWidgetsSDKXcf",
-                "PhoenixChannelsClient",
-                "GliaOpenTelemetry"
+                "PhoenixChannelsClient"
             ],
             path: "Sources/GliaWidgetsSDK-xcframework"
         )

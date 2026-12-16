@@ -63,7 +63,6 @@ data flow through the Core SDK. The Glia libraries it embeds:
 | Library | Role |
 |---------|------|
 | `ios-sdk` | GliaCoreSDK — the only layer that talks to the platform |
-| `ios-telemetry` | GliaOpenTelemetry — logging and tracing |
 | `phoenix-channels-kmm-bundle` | XCFramework wrapping the shared KMM Phoenix Channels client |
 
 ## Project Architecture
@@ -167,12 +166,11 @@ Components styled via Theme:
 External frameworks, resolved through Swift Package Manager. The project links the `GliaCore`
 product of the local `WidgetsDependencies` package, which pins the released xcframeworks;
 `scripts/local-core enable` swaps GliaCoreSDK for a local ios-sdk checkout.
-- **GliaCoreSDK** (4.0.1) - Core business logic and networking
+- **GliaCoreSDK** (4.1.2) - Core business logic and networking
 - **GliaCoreDependency** (2.1.5) - Shared utilities
 - **WebRTC** (149.0.0) - Video/audio rendering
-- **TwilioVoice** (6.8.0) - VoIP call handling
+- **TwilioVoice** (7.1.0) - VoIP call handling
 - **PhoenixChannelsClient** (1.3.2) - WebSocket communication
-- **GliaOpenTelemetry** (1.1.1) - Tracing and observability
 
 ---
 
