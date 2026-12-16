@@ -14,6 +14,8 @@ extension Survey {
                     SwiftUI.Image(uiImage: Asset.surveyCheckbox.image)
                         .frame(minWidth: 24, minHeight: 24)
                         .overlay(checkmark)
+                        // As in the UIKit row, only the title gives the row its height.
+                        .frame(height: 0, alignment: .top)
                     Text(title)
                         .setTextStyle(style.title)
                         .multilineTextAlignment(style.title.alignment.textAlignment)

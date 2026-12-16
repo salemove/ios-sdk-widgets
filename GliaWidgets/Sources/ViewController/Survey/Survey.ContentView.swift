@@ -60,8 +60,9 @@ private extension Survey.ContentView {
             .maxWidth(alignment: style.title.alignment.frameAlignment)
             .padding(Self.contentPadding)
             .background(
+                // The UIKit header cast its shadow from a shape with every corner rounded.
                 sheetBackground
-                    .clipShape(Survey.TopRoundedRectangle(cornerRadius: style.layer.cornerRadius))
+                    .cornerRadius(style.layer.cornerRadius)
                     .barShadow()
             )
             .migrationAccessibilityAddTrait(.isHeader)
