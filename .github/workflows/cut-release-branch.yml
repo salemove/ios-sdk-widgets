@@ -1,0 +1,137 @@
+# Cuts the release branch and opens its pull request to master.
+#
+# Takes the version to release and the branch to cut from. If the project is
+# not at that version yet, the release branch gets one commit that sets it.
+# After the pull request is merged, run the Release workflow on master.
+name: Cut release branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, in semantic versioning format (e.g. 1.0.2)
+        required: true
+        type: string
+      source_branch:
+        description: Branch to cut the release branch from
+        required: true
+        type: string
+        default: development
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cut-release-branch
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  SOURCE_BRANCH: ${{ inputs.source_branch }}
+  RELEASE_BRANCH: release/${{ inputs.version }}
+
+jobs:
+  cut:
+    name: Cut release/${{ inputs.version }}
+    # agvtool, which fastlane's increment_version_number uses, is macOS only.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a semantic version"
+            exit 1
+          fi
+          if ! git check-ref-format --branch "$SOURCE_BRANCH" > /dev/null; then
+            echo "::error::'$SOURCE_BRANCH' is not a valid branch name"
+            exit 1
+          fi
+
+      - name: Generate PR bot token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+          private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The PR bot token pushes the branch, so the release PR runs its checks.
+      # Pushes made with GITHUB_TOKEN don't trigger workflows.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.source_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Check the version is not taken
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null; then
+            echo "::error::Version $VERSION is already released (tag exists)"
+            exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "refs/heads/$RELEASE_BRANCH" > /dev/null; then
+            echo "::error::Branch $RELEASE_BRANCH already exists"
+            exit 1
+          fi
+
+      - name: Configure git author
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+      # Gems install outside the checkout, so they never reach a commit.
+      - name: Install gems
+        timeout-minutes: 10
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+        run: bundle install --jobs 4
+
+      - name: Set the project version
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+        run: bundle exec fastlane ios set_project_version version:"$VERSION"
+
+      - name: Push the release branch
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          git checkout -b "$RELEASE_BRANCH"
+          if git diff --quiet; then
+            echo "$SOURCE_BRANCH is already at version $VERSION; the branch is cut as is." >> "$GITHUB_STEP_SUMMARY"
+          else
+            git commit -am "Set project version to $VERSION"
+            echo "Set the project version to $VERSION on $RELEASE_BRANCH." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          git push origin "$RELEASE_BRANCH"
+          echo "Cut $RELEASE_BRANCH from $SOURCE_BRANCH at $(git rev-parse --short "origin/$SOURCE_BRANCH")." >> "$GITHUB_STEP_SUMMARY"
+
+      # Releases run from master, and the release branch gets there through this
+      # pull request. It can stay open while the branch is being stabilised.
+      - name: Open the pull request to master
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-list --count "origin/master..$RELEASE_BRANCH")" -eq 0 ]; then
+            echo "$RELEASE_BRANCH has nothing that master lacks; no pull request opened." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          url="$(gh pr create --base master --head "$RELEASE_BRANCH" \
+            --title "Release/$VERSION" \
+            --body "Release branch for GliaWidgets $VERSION, cut from \`$SOURCE_BRANCH\`.
+
+          After this is merged, run the Release workflow on master with version $VERSION.")"
+          echo "Pull request: $url" >> "$GITHUB_STEP_SUMMARY"
