@@ -57,8 +57,7 @@ extension SwiftUI.View {
     }
 
     func setFont(_ font: UIFont, textStyle: UIFont.TextStyle = .body) -> some View {
-        return self
-            .font(.convert(font, textStyle: textStyle))
+        modifier(ScaledFontModifier(font: font, textStyle: textStyle))
     }
 
     @ViewBuilder

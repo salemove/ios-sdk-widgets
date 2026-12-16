@@ -2,16 +2,27 @@ import SwiftUI
 import UIKit
 
 extension Font {
-    static func convert(_ uiFont: UIFont, textStyle: UIFont.TextStyle = .body) -> Font {
-        let swiftUIStyle = Font.TextStyle(textStyle)
-
-        // System fonts (SF) => use system text style so it scales, then apply weight
+    static func convert(_ uiFont: UIFont, size: CGFloat) -> Font {
         if uiFont.fontName.hasPrefix(".") || uiFont.familyName.hasPrefix(".") {
-            return .system(swiftUIStyle, design: .default).weight(uiFont.swiftUIWeight)
+            return .system(size: size, weight: uiFont.swiftUIWeight)
         }
+        return .custom(uiFont.fontName, fixedSize: size)
+    }
+}
 
-        // Custom fonts (Roboto, etc.) => must use relativeTo so it scales
-        return .custom(uiFont.fontName, size: uiFont.pointSize, relativeTo: swiftUIStyle)
+/// Keeps the point size of the theme font and scales it with Dynamic Type
+/// the same way `UIFontMetrics` does for UIKit views.
+struct ScaledFontModifier: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let font: UIFont
+
+    init(font: UIFont, textStyle: UIFont.TextStyle) {
+        self.font = font
+        _size = ScaledMetric(wrappedValue: font.pointSize, relativeTo: Font.TextStyle(textStyle))
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.convert(font, size: size))
     }
 }
 
