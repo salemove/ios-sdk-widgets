@@ -10,7 +10,7 @@ struct AlertContentView: View {
     private static let titleImageSize: CGFloat = 32
     private static let closeButtonSize: CGFloat = 30
     private static let closeButtonInset: CGFloat = 10
-    private static let poweredByHeight: CGFloat = 20
+    private static let poweredByLogoHeight: CGFloat = 18
     @ScaledMetric private var poweredByScale: CGFloat = 1
 
     var body: some View {
@@ -156,7 +156,16 @@ private extension AlertContentView {
     var poweredBy: some View {
         PoweredByView(
             style: style.poweredBy,
-            containerHeight: Self.poweredByHeight * poweredByScale
+            containerHeight: poweredByHeight
+        )
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// The UIKit row was as tall as its logo or its label, whichever was taller.
+    var poweredByHeight: CGFloat {
+        max(
+            Self.poweredByLogoHeight,
+            (style.poweredBy.font.lineHeight * poweredByScale).rounded(.up)
         )
     }
 
@@ -199,7 +208,7 @@ private struct AlertActionButton: View {
             .background(background)
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(
+                    .strokeBorder(
                         (props.style.borderColor ?? .clear).swiftUIColor(),
                         lineWidth: props.style.borderWidth ?? 0
                     )
