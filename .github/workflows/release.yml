@@ -1,0 +1,198 @@
+# Releases GliaWidgets. Dispatch it on master, after the release branch has
+# been merged there, or on a `hotfix/<version>` branch to patch a version whose
+# line master has moved past.
+#
+# One run:
+#   1. checks the version against StaticValues.swift and that it is not released
+#   2. runs the pull request checks (unit tests, snapshot tests, device build)
+#   3. builds the xcframework and uploads it to a draft release
+#   4. opens the `release/xcf/<version>` pull request that points Package.swift
+#      at it
+#
+# Merging that pull request is the one manual step. It publishes the draft
+# release and tags the merge commit. For a release from master it also opens
+# the pull request that merges the release back into development (see
+# publish-release.yml).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in semantic versioning format (e.g. 1.0.2)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  XCODE_VERSION: '26.3'
+  PRODUCT_NAME: GliaWidgets
+  ASSET_NAME: GliaWidgetsXcf.xcframework.zip
+  RELEASE_BRANCH: release/xcf/${{ inputs.version }}
+
+jobs:
+  validate:
+    name: Validate ${{ inputs.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require master or a hotfix branch
+        if: github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/hotfix/')
+        run: |
+          echo "::error::Releases run from master or a hotfix/* branch (got $GITHUB_REF)"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version must be the one the branch ships, and must not be released yet.
+      - name: Validate version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$VERSION' is not a semantic version"; exit 1; }
+          sdk_version=$(sed -n 's/.*sdkVersion = "\(.*\)".*/\1/p' GliaWidgets/StaticValues.swift)
+          if [ "$sdk_version" != "$VERSION" ]; then
+            echo "::error::StaticValues.swift on $GITHUB_REF_NAME has sdkVersion $sdk_version, not $VERSION"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "refs/heads/$RELEASE_BRANCH" > /dev/null; then
+            echo "::error::Branch $RELEASE_BRANCH already exists. Delete it and its pull request to release $VERSION again."
+            exit 1
+          fi
+
+  checks:
+    name: Checks
+    needs: validate
+    uses: ./.github/workflows/pull-request.yml
+    secrets: inherit
+
+  build:
+    name: Build xcframework and open the release pull request
+    needs: checks
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write # the draft release
+    steps:
+      - name: Generate PR bot token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+          private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The PR bot token pushes the branch, so the release PR runs its checks.
+      # Pushes made with GITHUB_TOKEN don't trigger workflows.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Archive for devices
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace "$PRODUCT_NAME.xcworkspace" \
+            -scheme "$PRODUCT_NAME" \
+            -sdk iphoneos \
+            -archivePath "xcf/$PRODUCT_NAME-iphoneos.xcarchive" \
+            SKIP_INSTALL=NO \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            | xcbeautify --renderer github-actions
+
+      # GliaCoreSDK from 4.1.2 on and TwilioVoice 7.1.0 ship no Intel simulator
+      # slice, so the simulator framework is built for Apple silicon only.
+      - name: Archive for the simulator
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace "$PRODUCT_NAME.xcworkspace" \
+            -scheme "$PRODUCT_NAME" \
+            -sdk iphonesimulator \
+            -archivePath "xcf/$PRODUCT_NAME-iossimulator.xcarchive" \
+            SKIP_INSTALL=NO \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            EXCLUDED_ARCHS=x86_64 \
+            | xcbeautify --renderer github-actions
+
+      - name: Create and zip the xcframework
+        id: package
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          xcodebuild -create-xcframework \
+            -framework "xcf/$PRODUCT_NAME-iphoneos.xcarchive/Products/Library/Frameworks/$PRODUCT_NAME.framework" \
+            -framework "xcf/$PRODUCT_NAME-iossimulator.xcarchive/Products/Library/Frameworks/$PRODUCT_NAME.framework" \
+            -output "xcf/$PRODUCT_NAME.xcframework"
+          (cd xcf && zip -qr "$ASSET_NAME" "$PRODUCT_NAME.xcframework")
+          echo "checksum=$(swift package compute-checksum "xcf/$ASSET_NAME" | tail -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the xcframework to a draft release
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKSUM: ${{ steps.package.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          # A draft left behind by an earlier, failed run of the same version.
+          if [ "$(gh release view "$VERSION" --json isDraft --jq .isDraft 2> /dev/null)" = "true" ]; then
+            gh release delete "$VERSION" --yes
+          fi
+          gh release create "$VERSION" "xcf/$ASSET_NAME" \
+            --draft \
+            --target "$GITHUB_REF_NAME" \
+            --title "GliaWidgetsSDK Release $VERSION" \
+            --notes "GliaWidgetsSDK Release
+          xcframework checksum: \`$CHECKSUM\`"
+
+      - name: Open the release pull request
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          CHECKSUM: ${{ steps.package.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+          scripts/update_ios_widgets_package.sh "$VERSION" "$CHECKSUM"
+          git checkout -b "$RELEASE_BRANCH"
+          git commit -m "GliaWidgets SDK XCFramework Release $VERSION" -- Package.swift
+          git push origin "$RELEASE_BRANCH"
+
+          after_merge="Merging this publishes the draft release and tags the merge commit as \`$VERSION\`."
+          if [ "$GITHUB_REF_NAME" = "master" ]; then
+            after_merge="$after_merge It also opens the pull request that merges the release back into \`development\`."
+          fi
+          url="$(gh pr create --base "$GITHUB_REF_NAME" --head "$RELEASE_BRANCH" \
+            --title "GliaWidgets SDK XCFramework Release $VERSION" \
+            --body "Points \`Package.swift\` at the GliaWidgets $VERSION xcframework.
+
+          $after_merge")"
+          echo "Pull request: $url" >> "$GITHUB_STEP_SUMMARY"

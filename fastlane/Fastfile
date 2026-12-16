@@ -61,6 +61,21 @@ platform :ios do
     new_version
   end
 
+  desc "Sets the version in the Xcode project and StaticValues.swift.\n\n"\
+    "Usage:\n"\
+    "fastlane set_project_version version:4.2.0\n"
+  lane :set_project_version do |options|
+    version = options[:version]
+    UI.user_error!('`version` option is required.') if version.nil?
+
+    increment_version_number(version_number: version)
+
+    increment_static_version(
+      file_path: PATH_GLIA_STATIC_VALUES,
+      version: version
+    )
+  end
+
   private_lane :next_project_version do |options|
     current_version = get_version_number(xcodeproj: PATH_GLIA_XCODEPROJ, target: PRODUCT_NAME_GLIA_WIDGETS)
     major, minor, patch = current_version.split('.').map(&:to_i)
