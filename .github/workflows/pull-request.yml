@@ -30,7 +30,7 @@ env:
 
 jobs:
   test:
-    name: Tests and build
+    name: Tests
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -80,6 +80,17 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           xcodebuild -version
 
+      # The simulator boots while the tests are being built. The process outlives
+      # this step; "Wait for the simulator" collects its result.
+      - name: Start the simulator in the background
+        run: |
+          (
+            status=0
+            scripts/prepare_ci_simulator.sh "$SIMULATOR_DESTINATION" || status=$?
+            echo "$status" > "$RUNNER_TEMP/simulator.status"
+          ) > "$RUNNER_TEMP/simulator.log" 2>&1 &
+          disown
+
       - name: Cache Swift packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
@@ -98,41 +109,37 @@ jobs:
             -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
             -scmProvider system
 
-      # A hosted runner sometimes starts with no simulators listed, and
-      # xcodebuild then fails on the destination before any test runs.
-      - name: Prepare simulator
-        timeout-minutes: 5
+      # One build serves both test steps. Code coverage is off for both: nothing
+      # reads it, and a scheme that builds with coverage cannot reuse the build
+      # of one that does not, which compiled GliaWidgets twice. The build needs
+      # no simulator, so it does not wait for the one that is booting.
+      - name: Build for testing
         run: |
-          name=$(sed -n 's/.*name=\([^,]*\).*/\1/p' <<< "$SIMULATOR_DESTINATION")
-          os=$(sed -n 's/.*OS=\([^,]*\).*/\1/p' <<< "$SIMULATOR_DESTINATION")
-
-          runtime=""
-          for _ in $(seq 1 12); do
-            runtime=$(xcrun simctl list runtimes -j \
-              | jq -r --arg os "$os" '.runtimes[] | select(.isAvailable and .platform == "iOS" and .version == $os) | .identifier' \
-              | head -n 1)
-            [ -n "$runtime" ] && break
-            sleep 5
+          set -o pipefail
+          for scheme in GliaWidgetsTests SnapshotTests; do
+            xcodebuild build-for-testing \
+              -workspace "$WORKSPACE" \
+              -scheme "$scheme" \
+              -destination 'generic/platform=iOS Simulator' \
+              -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+              -derivedDataPath "$DERIVED_DATA_DIR" \
+              -skipPackageUpdates \
+              -enableCodeCoverage NO \
+              ARCHS=arm64 \
+              | xcbeautify --renderer github-actions
           done
-          if [ -z "$runtime" ]; then
-            echo "::error::The iOS $os simulator runtime is not available on this runner"
-            xcrun simctl list runtimes
-            exit 1
-          fi
 
-          udid=$(xcrun simctl list devices -j \
-            | jq -r --arg runtime "$runtime" --arg name "$name" '.devices[$runtime][]? | select(.isAvailable and .name == $name) | .udid' \
-            | head -n 1)
-          if [ -z "$udid" ]; then
-            udid=$(xcrun simctl create "$name" "$name" "$runtime")
-            echo "Created simulator $name ($udid)"
-          fi
-          xcrun simctl bootstatus "$udid" -b
+      - name: Wait for the simulator
+        timeout-minutes: 10
+        run: |
+          until [ -f "$RUNNER_TEMP/simulator.status" ]; do sleep 2; done
+          cat "$RUNNER_TEMP/simulator.log"
+          exit "$(cat "$RUNNER_TEMP/simulator.status")"
 
       - name: Unit tests
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild test-without-building \
             -workspace "$WORKSPACE" \
             -scheme GliaWidgetsTests \
             -destination "$SIMULATOR_DESTINATION" \
@@ -140,12 +147,13 @@ jobs:
             -derivedDataPath "$DERIVED_DATA_DIR" \
             -resultBundlePath results/GliaWidgetsTests.xcresult \
             -skipPackageUpdates \
+            -enableCodeCoverage NO \
             | xcbeautify --renderer github-actions
 
       - name: Snapshot tests
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild test-without-building \
             -workspace "$WORKSPACE" \
             -scheme SnapshotTests \
             -destination "$SIMULATOR_DESTINATION" \
@@ -153,7 +161,50 @@ jobs:
             -derivedDataPath "$DERIVED_DATA_DIR" \
             -resultBundlePath results/SnapshotTests.xcresult \
             -skipPackageUpdates \
+            -enableCodeCoverage NO \
             | xcbeautify --renderer github-actions
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-results
+          path: results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # A separate job: the device build shares nothing with the simulator build,
+  # so it runs next to the tests instead of after them.
+  device-build:
+    name: Build test app for device
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Cache Swift packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ env.PACKAGES_DIR }}
+          key: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-${{ hashFiles('GliaWidgets.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'WidgetsDependencies/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-${{ env.XCODE_VERSION }}-
+
+      - name: Resolve Swift packages
+        timeout-minutes: 15
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -workspace "$WORKSPACE" \
+            -scheme GliaTestApp \
+            -clonedSourcePackagesDirPath "$PACKAGES_DIR" \
+            -scmProvider system
 
       # Bitrise archived a signed development build here. Building for a
       # device without signing gives the same compile check without
@@ -171,12 +222,3 @@ jobs:
             -skipPackageUpdates \
             CODE_SIGNING_ALLOWED=NO \
             | xcbeautify --renderer github-actions
-
-      - name: Upload test results
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: test-results
-          path: results/
-          retention-days: 14
-          if-no-files-found: ignore
