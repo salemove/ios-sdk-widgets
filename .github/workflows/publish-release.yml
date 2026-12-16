@@ -8,6 +8,10 @@
 #   3. opens the pull request that merges the release back into development
 #      and sets the next version there
 #
+# A release from a `hotfix/<version>` branch stops after step 2: a patch of an
+# older line does not belong in development. It is also not marked as the
+# latest release unless its version is the highest one published.
+#
 # The two jobs are separate so that "Re-run failed jobs" can repeat the
 # back-merge without touching the published release.
 name: Publish release
@@ -15,7 +19,7 @@ name: Publish release
 on:
   pull_request:
     types: [closed]
-    branches: [master]
+    branches: [master, 'hotfix/**']
 
 permissions:
   contents: read
@@ -101,8 +105,15 @@ jobs:
             echo "Release $VERSION is already published."
             exit 0
           fi
-          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --target "$MERGE_SHA"
-          echo "Published $VERSION, tagged \`$MERGE_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+          # Latest only if no published release has a higher version.
+          highest="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 200 --json tagName --jq '.[].tagName' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          latest=true
+          if [ -n "$highest" ] && [ "$(printf '%s\n%s\n' "$highest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+            latest=false
+          fi
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --target "$MERGE_SHA" --latest="$latest"
+          echo "Published $VERSION, tagged \`$MERGE_SHA\` (latest: $latest)." >> "$GITHUB_STEP_SUMMARY"
 
   # Brings the released commit back to development and moves the version on,
   # in one pull request. The next version is counted from the released one, not
@@ -110,6 +121,7 @@ jobs:
   back-merge:
     name: Merge the release back into development
     needs: publish
+    if: github.event.pull_request.base.ref == 'master'
     # agvtool, which fastlane's increment_version_number uses, is macOS only.
     runs-on: macos-15
     timeout-minutes: 20

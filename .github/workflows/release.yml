@@ -1,5 +1,6 @@
 # Releases GliaWidgets. Dispatch it on master, after the release branch has
-# been merged there.
+# been merged there, or on a `hotfix/<version>` branch to patch a version whose
+# line master has moved past.
 #
 # One run:
 #   1. checks the version against StaticValues.swift and that it is not released
@@ -9,8 +10,9 @@
 #      at it
 #
 # Merging that pull request is the one manual step. It publishes the draft
-# release, tags the merge commit and opens the pull request that merges the
-# release back into development (see publish-release.yml).
+# release and tags the merge commit. For a release from master it also opens
+# the pull request that merges the release back into development (see
+# publish-release.yml).
 name: Release
 
 on:
@@ -41,10 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require master
-        if: github.ref != 'refs/heads/master'
+      - name: Require master or a hotfix branch
+        if: github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/hotfix/')
         run: |
-          echo "::error::Releases run from master only (got $GITHUB_REF)"
+          echo "::error::Releases run from master or a hotfix/* branch (got $GITHUB_REF)"
           exit 1
 
       - name: Checkout
@@ -52,7 +54,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The version must be the one master ships, and must not be released yet.
+      # The version must be the one the branch ships, and must not be released yet.
       - name: Validate version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -162,7 +164,7 @@ jobs:
           fi
           gh release create "$VERSION" "xcf/$ASSET_NAME" \
             --draft \
-            --target master \
+            --target "$GITHUB_REF_NAME" \
             --title "GliaWidgetsSDK Release $VERSION" \
             --notes "GliaWidgetsSDK Release
           xcframework checksum: \`$CHECKSUM\`"
@@ -184,9 +186,13 @@ jobs:
           git commit -m "GliaWidgets SDK XCFramework Release $VERSION" -- Package.swift
           git push origin "$RELEASE_BRANCH"
 
-          url="$(gh pr create --base master --head "$RELEASE_BRANCH" \
+          after_merge="Merging this publishes the draft release and tags the merge commit as \`$VERSION\`."
+          if [ "$GITHUB_REF_NAME" = "master" ]; then
+            after_merge="$after_merge It also opens the pull request that merges the release back into \`development\`."
+          fi
+          url="$(gh pr create --base "$GITHUB_REF_NAME" --head "$RELEASE_BRANCH" \
             --title "GliaWidgets SDK XCFramework Release $VERSION" \
             --body "Points \`Package.swift\` at the GliaWidgets $VERSION xcframework.
 
-          Merging this publishes the draft release, tags the merge commit as \`$VERSION\` and opens the pull request that merges the release back into \`development\`.")"
+          $after_merge")"
           echo "Pull request: $url" >> "$GITHUB_STEP_SUMMARY"
