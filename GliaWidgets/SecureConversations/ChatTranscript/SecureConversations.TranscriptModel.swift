@@ -103,6 +103,9 @@ extension SecureConversations {
         let unreadMessages: ObservableValue<Int>
 
         private var markMessagesAsReadCancellables = CancelBag()
+        /// The latest "mark messages as read" request, so tests can wait for it.
+        /// It is set from the scheduler that delivers the visibility update, hence the lock.
+        let markMessagesAsReadTask = LockIsolated<Task<Void, Never>?>(nil)
 
         private(set) lazy var olderHistoryLoader = OlderChatHistoryLoader(environment: .create(with: environment))
 
@@ -891,17 +894,22 @@ extension SecureConversations.TranscriptModel: ApplicationVisibilityTracker {
             delayScheduler: environment.combineScheduler.global
         )
         .sink { [weak self] _ in
-            Task {
-                do {
-                    try await self?.performMarkMessagesAsReadRequest()
-                } catch {
-                    self?.environment.log.prefixed(Self.self).warning(
-                        "Marking transcript messages as read failed: \(error)"
-                    )
-                }
-            }
+            guard let self else { return }
+            markMessagesAsReadTask.setValue(Task { [weak self] in
+                await self?.sendMarkMessagesAsReadRequest()
+            })
         }
         .store(in: &markMessagesAsReadCancellables)
+    }
+
+    private func sendMarkMessagesAsReadRequest() async {
+        do {
+            try await performMarkMessagesAsReadRequest()
+        } catch {
+            environment.log.prefixed(Self.self).warning(
+                "Marking transcript messages as read failed: \(error)"
+            )
+        }
     }
 
     @MainActor
