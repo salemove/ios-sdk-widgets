@@ -14,7 +14,7 @@ extension CallVisualizer.VisitorCodeView {
                 .cornerRadius(style.cornerRadius)
                 .overlay(
                     RoundedRectangle(cornerRadius: style.cornerRadius)
-                        .stroke(style.borderColor.swiftUIColor(), lineWidth: style.borderWidth)
+                        .strokeBorder(style.borderColor.swiftUIColor(), lineWidth: style.borderWidth)
                 )
         }
     }

@@ -3,7 +3,7 @@ import SwiftUI
 extension CallVisualizer {
     struct VisitorCodeView: View {
         @ObservedObject var model: VisitorCodeViewModel
-        @ScaledMetric private var poweredByHeight: CGFloat = 20
+        @ScaledMetric private var poweredByHeight: CGFloat = 18
 
         var body: some View {
             cardView()
@@ -23,6 +23,8 @@ private extension CallVisualizer.VisitorCodeView {
     func cardView() -> some View {
         // The hidden copy sizes the card: it takes its natural height until the container
         // runs out, from where on the visible copy scrolls instead of being cut off.
+        let shape = RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous)
+
         cardContent()
             .hidden()
             .frame(minHeight: 0)
@@ -30,25 +32,25 @@ private extension CallVisualizer.VisitorCodeView {
                 ScrollView {
                     cardContent()
                 }
+                .clipShape(shape)
             )
-            // UIKit draws `ColorType` gradients from left to right.
-            .background(Background(style.backgroundColor, startPoint: .leading, endPoint: .trailing))
-            .cornerRadius(style.cornerRadius)
-            .overlay(
-                RoundedRectangle(cornerRadius: style.cornerRadius)
-                    .stroke(style.borderColor.swiftUIColor(), lineWidth: style.borderWidth)
+            .background(
+                // UIKit draws `ColorType` gradients from left to right.
+                Background(style.backgroundColor, startPoint: .leading, endPoint: .trailing)
+                    .clipShape(shape)
+                    .shadow(
+                        color: .black.opacity(model.isEmbedded ? 0 : 0.16),
+                        radius: 24,
+                        x: 0,
+                        y: 8
+                    )
             )
+            .overlay(shape.strokeBorder(style.borderColor.swiftUIColor(), lineWidth: style.borderWidth))
             .overlay(alignment: .bottomTrailing) {
                 if !model.isEmbedded {
                     closeButton()
                 }
             }
-            .shadow(
-                color: .black.opacity(model.isEmbedded ? 0 : 0.16),
-                radius: 24,
-                x: 0,
-                y: 8
-            )
     }
 
     @ViewBuilder
@@ -68,6 +70,7 @@ private extension CallVisualizer.VisitorCodeView {
             .setFont(style.titleFont, textStyle: style.titleTextStyle)
             .setColor(style.titleColor)
             .multilineTextAlignment(.center)
+            .maxWidth()
             .migrationAccessibilityIdentifier(model.titleAccessibilityIdentifier)
             .migrationAccessibilityHint(model.titleAccessibilityHint)
     }
@@ -97,6 +100,7 @@ private extension CallVisualizer.VisitorCodeView {
     @ViewBuilder
     func refreshButton() -> some View {
         let buttonStyle = style.actionButton
+        let cornerRadius = buttonStyle.cornerRaidus ?? 9
 
         SwiftUI.Button {
             Task { await model.refreshTapped() }
@@ -107,10 +111,10 @@ private extension CallVisualizer.VisitorCodeView {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(Background(buttonStyle.backgroundColor, startPoint: .leading, endPoint: .trailing))
-                .cornerRadius(buttonStyle.cornerRaidus ?? 0)
+                .cornerRadius(cornerRadius)
                 .overlay(
-                    RoundedRectangle(cornerRadius: buttonStyle.cornerRaidus ?? 0)
-                        .stroke(
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .strokeBorder(
                             buttonStyle.borderColor?.swiftUIColor() ?? .clear,
                             lineWidth: buttonStyle.borderWidth ?? 0
                         )
@@ -152,10 +156,9 @@ private extension CallVisualizer.VisitorCodeView {
     func poweredByView() -> some View {
         PoweredByView(
             style: style.poweredBy,
-            containerHeight: poweredByHeight
+            // The row grows with larger text but, as in UIKit, never gets smaller than the logo.
+            containerHeight: max(18, poweredByHeight)
         )
-        // Shrinks the text at large Dynamic Type sizes instead of truncating it.
-        .minimumScaleFactor(0.5)
         .accessibilityElement(children: .combine)
         .opacity(model.isPoweredByShown ? 1 : 0)
         .migrationAccessibilityHidden(!model.isPoweredByShown)
