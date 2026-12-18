@@ -81,6 +81,32 @@ Some engineers keep a scenario harness in an untracked folder under
 end-to-end scenarios instead of driving the app by hand. Do not edit the
 harness or add files to its folder.
 
+## 5. A change that touches public API: review it against the base branch
+
+Customers compile against every `public` and `open` symbol, wherever it is
+declared, so a change here can break their build. List the lines that add,
+remove or alter one (the base is usually `development`):
+
+```bash
+git diff origin/development -- GliaWidgets | grep -E '^[+-].*\b(public|open)\b'
+```
+
+The grep only finds lines carrying the keyword. Also read the diff for changes
+inside public types that it misses: members of a public protocol or enum,
+default argument values, and anything in a `public extension`.
+
+Report, for each symbol:
+
+- Removed, renamed, or changed in signature, type or default value: breaking.
+  Unless the ticket asks for the break, restore the old symbol and deprecate it
+  with `@available(*, deprecated, message:)` and a migration hint.
+- A new case in a public enum or a new requirement in a public protocol:
+  breaking for customers who switch over it or conform to it. Say so.
+- Added: needs `///` documentation, since the published reference is generated
+  from it. Check that it has to be public at all.
+
+If nothing public changed, say that in one line.
+
 ## What this skill does not cover
 
 Pull request CI runs steps 1 to 3 again on a clean machine. Passing here does
