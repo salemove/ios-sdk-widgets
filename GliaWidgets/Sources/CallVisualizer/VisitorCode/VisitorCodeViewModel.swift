@@ -1,19 +1,32 @@
 import UIKit
 
 extension CallVisualizer {
-    class VisitorCodeViewModel {
+    class VisitorCodeViewModel: ObservableObject {
+        enum ViewState: Equatable {
+            case error
+            case loading
+            case success(visitorCode: String)
+
+            var otelAttributeValue: String {
+                switch self {
+                case .loading: return OtelVisitorCodeStates.loading.rawValue
+                case .error: return OtelVisitorCodeStates.error.rawValue
+                case .success: return OtelVisitorCodeStates.codeShown.rawValue
+                }
+            }
+        }
+
         let presentation: CallVisualizer.Presentation
         var environment: Environment
         var delegate: (Delegate) -> Void
         var timer: FoundationBased.Timer?
         var theme: Theme
         var visitorCodeExpiresAt: Date?
-        var viewState: VisitorCodeView.Props.ViewState = .loading {
+        @Published var viewState: ViewState = .loading {
             didSet {
                 environment.openTelemetry.logger.i(.visitorCodeStateChanged) { builder in
                     builder[.visitorCodeState] = .string(self.viewState.otelAttributeValue)
                 }
-                notifyPropsUpdated()
                 scheduleVisitorCodeRefresh()
             }
         }
@@ -30,32 +43,57 @@ extension CallVisualizer {
             self.theme = theme
         }
 
-        func makeProps() -> VisitorCodeViewController.Props {
-            let viewType: VisitorCodeView.Props.ViewType
-
+        var isEmbedded: Bool {
             switch presentation {
             case .alert:
-                viewType = .alert(closeButtonTap: Cmd { [weak self] in
-                    self?.environment.openTelemetry.logger.i(.visitorCodeButtonClicked) {
-                        $0[.buttonName] = .string(OtelButtonNames.closeVisitorCode.rawValue)
-                    }
-                    self?.delegate(.closeButtonTap)
-                })
+                return false
             case .embedded:
-                viewType = .embedded
+                return true
             }
-
-            let codeViewProps = VisitorCodeView.Props(
-                viewType: viewType,
-                viewState: viewState,
-                style: theme.visitorCode,
-                isPoweredByShown: theme.showsPoweredBy
-            )
-            return .init(visitorCodeViewProps: codeViewProps)
         }
 
-        func notifyPropsUpdated() {
-            delegate(.propsUpdated(makeProps()))
+        var isPoweredByShown: Bool {
+            theme.showsPoweredBy
+        }
+
+        var title: String {
+            switch viewState {
+            case .loading, .success:
+                return Localization.CallVisualizer.VisitorCode.title
+            case .error:
+                return Localization.VisitorCode.failed
+            }
+        }
+
+        var titleAccessibilityHint: String {
+            switch viewState {
+            case .success:
+                return Localization.CallVisualizer.VisitorCode.Title.Accessibility.hint
+            case .loading, .error:
+                return ""
+            }
+        }
+
+        var titleAccessibilityIdentifier: String {
+            isEmbedded
+                ? "visitor_code_embedded_view_title_label"
+                : "visitor_code_alert_title_label"
+        }
+
+        func closeTapped() {
+            environment.openTelemetry.logger.i(.visitorCodeButtonClicked) {
+                $0[.buttonName] = .string(OtelButtonNames.closeVisitorCode.rawValue)
+            }
+            delegate(.closeButtonTap)
+        }
+
+        @MainActor
+        func refreshTapped() async {
+            environment.openTelemetry.logger.i(.visitorCodeButtonClicked) {
+                $0[.buttonName] = .string(OtelButtonNames.refreshVisitorCode.rawValue)
+            }
+            viewState = .loading
+            await requestVisitorCode()
         }
 
         @MainActor
@@ -65,13 +103,7 @@ extension CallVisualizer {
                 visitorCodeExpiresAt = visitorCode.expiresAt
                 viewState = .success(visitorCode: visitorCode.code)
             } catch {
-                viewState = .error(refreshTap: AsyncCmd { [weak self] in
-                    self?.environment.openTelemetry.logger.i(.visitorCodeButtonClicked) {
-                        $0[.buttonName] = .string(OtelButtonNames.refreshVisitorCode.rawValue)
-                    }
-                    self?.viewState = .loading
-                    await self?.requestVisitorCode()
-                })
+                viewState = .error
                 environment.log.prefixed(Self.self).warning("Error getting visitor code: \(error.localizedDescription)")
             }
         }

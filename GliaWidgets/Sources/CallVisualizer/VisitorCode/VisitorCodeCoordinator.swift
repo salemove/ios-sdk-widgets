@@ -34,8 +34,6 @@ extension CallVisualizer {
                 theme: theme,
                 delegate: { [weak self] action in
                     switch action {
-                    case let .propsUpdated(props):
-                        self?.codeViewController?.props = props
                     case .closeButtonTap:
                         self?.codeViewController?.presentingViewController?.dismiss(animated: true)
                         self?.delegate?(.closeTapped)
@@ -45,7 +43,7 @@ extension CallVisualizer {
 
             self.viewModel = viewModel
 
-            let codeController = VisitorCodeViewController(props: viewModel.makeProps())
+            let codeController = VisitorCodeViewController(model: viewModel)
             self.codeViewController = codeController
 
             switch presentation {
