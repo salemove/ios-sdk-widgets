@@ -12,10 +12,9 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
             uploads: []
         )
         let viewController = SecureConversations.WelcomeViewController(
-            viewFactory: .mock(theme: theme, messageRenderer: nil, environment: .mock),
             viewModel: .init(environment: .mock, availability: .mock()),
-            props: .welcome(props),
-            environment: .mock(gcd: .live)
+            props: props,
+            environment: .mock()
         )
         viewController.assertSnapshot(as: .accessibilityImage)
     }
@@ -29,10 +28,9 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
             ]
         )
         let viewController = SecureConversations.WelcomeViewController(
-            viewFactory: .mock(theme: theme, messageRenderer: nil, environment: .mock),
             viewModel: .init(environment: .mock, availability: .mock()),
-            props: .welcome(props),
-            environment: .mock(gcd: .live)
+            props: props,
+            environment: .mock()
         )
         viewController.assertSnapshot(as: .accessibilityImage)
     }
@@ -40,10 +38,9 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
     func test_welcomeViewController_withValidationError() {
         let props = Self.makeWelcomeProps(theme: theme.secureConversationsWelcome, warningMessage: "This is warning message")
         let viewController = SecureConversations.WelcomeViewController(
-            viewFactory: .mock(theme: theme, messageRenderer: nil, environment: .mock),
             viewModel: .init(environment: .mock, availability: .mock()),
-            props: .welcome(props),
-            environment: .mock(gcd: .live)
+            props: props,
+            environment: .mock()
         )
         viewController.assertSnapshot(as: .accessibilityImage)
     }
@@ -70,34 +67,22 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
         )
     }
 
-    static func headerProps() -> Header.Props {
-        .mock(
-            title: "Secure Conversations",
-            backButton: .init(style: .mock(image: Asset.back.image)),
-            closeButton: .init(style: .mock(image: Asset.close.image))
-        )
-    }
-
     static func makeWelcomeProps(
         theme: SecureConversations.WelcomeStyle,
-        headerProps: Header.Props = headerProps(),
         uploads: [SecureConversations.FileUploadView.Props] = [],
         warningMessage: String = ""
-    ) -> SecureConversations.WelcomeView.Props {
+    ) -> SecureConversations.WelcomeViewSwiftUI.Props {
         .init(
             style: theme,
             checkMessageButtonTap: .nop,
             filePickerButton: .init(isEnabled: true, tap: .nop),
             sendMessageButton: .active(.nop),
-            messageTextViewProps: .active(
-                .init(
-                    style: theme.messageTextViewStyle,
-                    text: "Lorem Ipsum is simply dummy text of the printing and typesetting industry.",
-                    textChanged: .nop,
-                    activeChanged: .nop
-                )
+            messageTextViewProps: .init(
+                style: theme.messageTextViewStyle,
+                text: "Lorem Ipsum is simply dummy text of the printing and typesetting industry.",
+                textChanged: .nop
             ),
-            warningMessage: .init(text: warningMessage, animated: false),
+            warningMessage: warningMessage,
             fileUploadListProps: .init(
                 maxUnscrollableViews: 3,
                 style: .messageCenter(
@@ -134,7 +119,8 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
                 isScrollingEnabled: true,
                 preferredContentSizeCategoryChanged: .nop
             ),
-            headerProps: headerProps,
+            backTap: .nop,
+            closeTap: .nop,
             isUiHidden: false
         )
     }
