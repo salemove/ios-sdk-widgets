@@ -17,10 +17,12 @@ final class AlertViewControllerTests: XCTestCase {
             ),
             viewFactory: .mock()
         )
-        controller.loadViewIfNeeded()
-        controller.beginAppearanceTransition(true, animated: false)
-        controller.endAppearanceTransition()
-        let alert = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? AlertView }.first)
+        let alert = controller.makeConfirmationAlertContent(
+            with: .mock(),
+            accessibilityIdentifier: "confirmation",
+            confirmed: {},
+            dismissed: { dismissed = true }
+        )
 
         await alert.closeTapped?()
 
@@ -34,16 +36,14 @@ final class AlertViewControllerTests: XCTestCase {
         let controller = DeferredDismissAlertViewController(type: .confirmation(
             conf: .mock(), accessibilityIdentifier: "confirmation", confirmed: {}, onClose: {}, dismissed: nil
         ), viewFactory: .mock())
-        let alert = controller.makeConfirmationAlertView(
+        let alert = controller.makeConfirmationAlertContent(
             with: .mock(), accessibilityIdentifier: "confirmation",
             confirmed: { confirmed = true }, dismissed: nil
         )
-        alert.setNeedsUpdateConstraints()
-        alert.updateConstraintsIfNeeded()
-        let button = try XCTUnwrap(actionButtons(in: alert).first {
-            $0.props.accessibilityIdentifier == "alert_positive_button"
+        let button = try XCTUnwrap(alert.actions.first {
+            $0.accessibilityIdentifier == "alert_positive_button"
         })
-        guard case let .async(command) = button.props.tap else { return XCTFail("Expected async action") }
+        guard case let .async(command) = button.tap else { return XCTFail("Expected async action") }
         let task = Task { await command() }
         await waitUntil { controller.dismissalCompletion != nil }
         XCTAssertFalse(confirmed)
@@ -61,14 +61,12 @@ final class AlertViewControllerTests: XCTestCase {
             let controller = DeferredDismissAlertViewController(type: .confirmation(
                 conf: .mock(), accessibilityIdentifier: "confirmation", confirmed: {}, onClose: {}, dismissed: nil
             ), viewFactory: .mock())
-            let alert = controller.makeLiveObservationAlertView(
+            let alert = controller.makeLiveObservationAlertContent(
                 with: .liveObservationMock(), link1: { _ in }, link2: { _ in },
                 accepted: { accepted = true }, declined: { declined = true }
             )
-            alert.setNeedsUpdateConstraints()
-            alert.updateConstraintsIfNeeded()
-            let button = try XCTUnwrap(actionButtons(in: alert).first { $0.props.style.title == title })
-            guard case let .async(command) = button.props.tap else { return XCTFail("Expected async action") }
+            let button = try XCTUnwrap(alert.actions.first { $0.style.title == title })
+            guard case let .async(command) = button.tap else { return XCTFail("Expected async action") }
             let task = Task { await command() }
             await waitUntil { controller.dismissalCompletion != nil }
             XCTAssertFalse(accepted)
@@ -88,16 +86,15 @@ final class AlertViewControllerTests: XCTestCase {
             type: .message(conf: .mock(), accessibilityIdentifier: nil, dismissed: nil, onClose: {}),
             viewFactory: .mock()
         )
-        let alert = controller.makeMessageAlertView(
+        let alert = controller.makeMessageAlertContent(
             with: .mock(),
             accessibilityIdentifier: nil,
             dismissed: { dismissed = true }
         )
-        let closeButton = try XCTUnwrap(
-            alert.subviews.compactMap { $0 as? Button }.first { $0.accessibilityIdentifier == "alert_close_button" }
-        )
+        XCTAssertTrue(alert.showsCloseButton)
+        let closeTapped = try XCTUnwrap(alert.closeTapped)
 
-        let task = Task { await closeButton.tap?() }
+        let task = Task { await closeTapped() }
         await waitUntil { controller.dismissalCompletion != nil }
         XCTAssertFalse(dismissed)
 
@@ -130,12 +127,6 @@ final class AlertViewControllerTests: XCTestCase {
         await controller.dismissThenPerform { performCount += 1 }
 
         XCTAssertEqual(performCount, 1)
-    }
-
-    @MainActor
-    private func actionButtons(in view: UIView) -> [ActionButton] {
-        if let button = view as? ActionButton { return [button] }
-        return view.subviews.flatMap { actionButtons(in: $0) }
     }
 
     func test_isSingleActionReplaceable() {
