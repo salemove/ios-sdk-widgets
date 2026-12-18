@@ -41,6 +41,7 @@ jobs:
           private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-members: read
 
       # The PR bot token pushes the branch, so the update PR runs its checks.
       - name: Checkout
