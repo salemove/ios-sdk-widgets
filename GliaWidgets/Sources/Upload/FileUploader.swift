@@ -93,7 +93,7 @@ class FileUploader {
     func addUpload(with data: Data, format: MediaFormat) -> FileUpload? {
         guard !limitReached.value else { return nil }
         let fileName = UUID().uuidString + "." + format.fileExtension
-        let url = storage.url(for: fileName)
+        guard let url = storage.url(for: fileName) else { return nil }
         do {
             try data.write(to: url)
             return addUpload(with: url)

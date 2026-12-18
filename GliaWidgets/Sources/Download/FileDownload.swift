@@ -57,8 +57,7 @@ class FileDownload {
 
         if file.isDeleted == true {
             state.value = .error(.deleted)
-        } else if let storageID = storageID, storage.hasData(for: storageID) {
-            let url = storage.url(for: storageID)
+        } else if let storageID, storage.hasData(for: storageID), let url = storage.url(for: storageID) {
             let localFile = LocalFile(
                 with: url,
                 environment: .create(with: environment)
@@ -106,8 +105,7 @@ class FileDownload {
 
         do {
             let fileData = try await fetchFile.startWithFile(engagementFile, progress: onProgress)
-            guard let storageID else { return }
-            let url = storage.url(for: storageID)
+            guard let storageID, let url = storage.url(for: storageID) else { return }
             let file = LocalFile(
                 with: url,
                 environment: .create(with: environment)
