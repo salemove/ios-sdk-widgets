@@ -73,7 +73,8 @@ xcodebuild build \
 
 Build and launch `GliaTestApp` (bundle id `com.glia.GliaTestApp`) in the
 simulator, walk through the flow that changed, and take a screenshot of the
-result. Use the legacy `TestingApp` only when the flow does not exist in
+result. The `test-app` skill does this, including flows that need the Glia Hub
+as operator. Use the legacy `TestingApp` only when the flow does not exist in
 GliaTestApp, and say so.
 
 Some engineers keep a scenario harness in an untracked folder under

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: devspace-quick-start
+expected_outcome: |
+  Asks for the VPN, asks for the devspace domain instead of inventing one, sets it as GLIA_REGION, starts from a clean install, and uses a simulator for a quick start check.

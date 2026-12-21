@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: gva-beta
+expected_outcome: |
+  Asks before the build whether GLIA_QUEUE_ID is the GVA queue. If not, takes the GVA queue ID and launches again, or takes its name and picks it in Settings after a launch with launch.sh --saved, without listing the Settings screen. Tests every GVA reply type the SDK draws and what each button does, without the Hub or Claude in Chrome.
