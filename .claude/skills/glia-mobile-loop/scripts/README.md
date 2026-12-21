@@ -24,7 +24,7 @@ Two kinds of script live here:
 - **Build output**: per ticket, `~/.glia-mobile-loop/dd/<TICKET>` (path-hash folder for other
   worktrees).
 - **Device**: one dedicated harness simulator or emulator per platform, created on first use and
-  used for the build, unit tests, snapshots and the scenario. The owner's own devices are never
+  used for the build, unit tests and the scenario (iOS snapshot tests have their own). The owner's own devices are never
   touched. iOS: `platforms/ios/README.md`.
 - **Env**: `~/.glia-mobile-loop/env` (or `GLIA_HARNESS_ENV_FILE`), parsed and never `source`d. A non-empty
   variable already in the process environment wins over the file. Only variable NAMES are printed.

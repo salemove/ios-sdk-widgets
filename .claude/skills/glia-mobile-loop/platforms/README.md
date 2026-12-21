@@ -29,6 +29,7 @@ with these keys, and the flow text uses only that output.
 | `TEST_APP_DIR` | folder of the test app in the SDK repo |
 | `NEVER_STAGE` | paths that are never committed |
 | `SNAPSHOTS_REPO` | repo of the snapshot reference images |
+| `SNAPSHOT_SIM_TYPE`, `SNAPSHOT_SIM_IOS` | iOS only: device type and iOS version the reference images were recorded on |
 
 `gates.md` holds the gate notes that are true only for the platform: which unit test targets the
 full run covers, the form of a test id, the "unreleased core" build signature, how to run Core unit

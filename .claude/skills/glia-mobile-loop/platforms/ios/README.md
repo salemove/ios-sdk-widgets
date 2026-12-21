@@ -17,7 +17,10 @@ Repo names, base branches and never-committed paths: `repos.conf` (printed by `s
 ## Device
 
 Simulator `Harness iPhone 17` (iPhone 17, latest installed iOS), created on first use. Used for the
-build, unit tests, snapshots and scenarios. Other simulators are never touched. The simulator has no
+build, unit tests and scenarios. Snapshot tests run on a second one, `Harness Snapshots`: they only
+run on the device the reference images were recorded on (`SNAPSHOT_SIM_TYPE`, `SNAPSHOT_SIM_IOS` in
+`repos.conf`; keep them equal to `testedDevices` in `SnapshotTests/SnapshotTestCase.swift`). Other
+simulators are never touched. The simulator has no
 camera: video scenarios see the fake camera's picture (below), not a real one.
 
 ## What is here

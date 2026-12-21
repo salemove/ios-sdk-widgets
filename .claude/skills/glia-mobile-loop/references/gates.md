@@ -78,7 +78,7 @@ No shared script yet: follow `PLATFORM_DIR/gates.md` → Core unit tests.
 ## Snapshots (report only, decision 10)
 
 `SK/scripts/snapshots WT --run T` → 0: report produced (counts, failing names, diffs in
-`RUN/snapshot-artifacts/`); 3: reference images unavailable → report "not run (references unavailable)";
+`RUN/snapshot-artifacts/`); 3: reference images or the snapshot device's runtime unavailable → report "not run" with the printed reason;
 4: could not run → report "not run (infrastructure)". It never blocks and never consumes an attempt.
 - Never record or regenerate references; never commit to the snapshots repo.
 - Failures in views the change touched: PR says "Snapshot references need updating in

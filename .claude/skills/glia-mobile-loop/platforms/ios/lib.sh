@@ -56,6 +56,36 @@ print(ios[-1]["identifier"] if ios else "")
   printf '%s\n' "$udid"
 }
 
+# Prints the UDID of the simulator for snapshot tests, creating it when missing.
+# Snapshot tests refuse to run on any device other than the one the reference images
+# were recorded on (SnapshotTestCase.testedDevices), so they cannot use the harness simulator.
+# Device type and iOS version come from repos.conf (SNAPSHOT_SIM_TYPE, SNAPSHOT_SIM_IOS).
+snapshot_sim_udid() {
+  local name="Harness Snapshots" runtime udid
+  [[ -n "${SNAPSHOT_SIM_TYPE:-}" && -n "${SNAPSHOT_SIM_IOS:-}" ]] \
+    || die 3 "SNAPSHOT_SIM_TYPE / SNAPSHOT_SIM_IOS missing in platforms/ios/repos.conf"
+  runtime="$(xcrun simctl list runtimes -j 2>/dev/null | /usr/bin/python3 -c '
+import json, sys
+want = sys.argv[1]
+for r in json.load(sys.stdin)["runtimes"]:
+    if r.get("platform") == "iOS" and r.get("isAvailable") and r["version"].startswith(want):
+        print(r["identifier"]); break
+' "$SNAPSHOT_SIM_IOS")"
+  [[ -n "$runtime" ]] || die 3 "snapshot tests need the iOS $SNAPSHOT_SIM_IOS simulator runtime, which is not installed"
+  udid="$(xcrun simctl list devices -j 2>/dev/null | /usr/bin/python3 -c '
+import json, sys
+name, runtime, dtype = sys.argv[1:4]
+for d in json.load(sys.stdin)["devices"].get(runtime, []):
+    if d["name"] == name and d.get("isAvailable", True) and d.get("deviceTypeIdentifier") == dtype:
+        print(d["udid"]); break
+' "$name" "$runtime" "$SNAPSHOT_SIM_TYPE")"
+  if [[ -z "$udid" ]]; then
+    udid="$(xcrun simctl create "$name" "$SNAPSHOT_SIM_TYPE" "$runtime" 2>/dev/null)" \
+      || die 4 "could not create simulator '$name'"
+  fi
+  printf '%s\n' "$udid"
+}
+
 sim_destination() { printf 'platform=iOS Simulator,id=%s\n' "$1"; }
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,8 @@
 # On first use the cache borrows LFS objects from the owner's existing snapshots clone,
 # if there is one (read-only copy), to avoid a large download.
 # Failure diffs: runs/<TICKET>/snapshot-artifacts (SNAPSHOT_ARTIFACTS for the test runner).
+# Simulator: its own device ("Harness Snapshots"), the one the reference images were recorded on;
+# type and iOS version in repos.conf. Runtime not installed: exit 3.
 # Exit: 0 report produced (even with failing snapshots), 3 reference images unavailable,
 #       4 tests could not run (build/simulator failure). Never 1.
 
@@ -82,7 +84,8 @@ pointer_count="$(grep -rlI --include='*.png' '^version https://git-lfs' "$snap_d
 [[ "$pointer_count" -eq 0 ]] || die 3 "$pointer_count reference images are LFS pointers, not PNGs (run: git -C $snap_dir lfs pull)"
 [[ $setup_only -eq 1 ]] && { say "OK reference images ready at $snap_dir"; exit 0; }
 
-udid="$(harness_sim_udid)" || exit $?
+load_repos_conf ios
+udid="$(snapshot_sim_udid)" || exit $?
 artifacts="$RUN_DIR/snapshot-artifacts"
 rm -rf "$artifacts"; mkdir -p "$artifacts" "$RUN_DIR/xcresult"
 bundle="$RUN_DIR/xcresult/snapshots-$(now_stamp).xcresult"
@@ -97,8 +100,24 @@ TEST_RUNNER_SNAPSHOT_ARTIFACTS="$artifacts" xcodebuild test \
   -resultBundlePath "$bundle" \
   "${XCODEBUILD_COMMON_FLAGS[@]}" \
   "${only[@]+"${only[@]}"}" \
-  >>"$log" 2>&1
+  >>"$log" 2>&1 &
+xcb=$!
+# A test bundle that crashes in setUp is restarted by xcodebuild for every test (40 minutes for
+# nothing). Stop the run after a few restarts.
+crashed=0
+while kill -0 "$xcb" 2>/dev/null; do
+  sleep 10
+  restarts="$(grep -c 'Restarting after unexpected exit' "$log" 2>/dev/null || true)"
+  if [[ "${restarts:-0}" -ge 5 ]]; then crashed=1; kill "$xcb" 2>/dev/null; break; fi
+done
+wait "$xcb" 2>/dev/null || true
 elapsed=$((SECONDS - start))
+if [[ $crashed -eq 1 ]]; then
+  say "snapshot tests crash at start, stopped after $restarts restarts (${elapsed}s)"
+  grep -m1 'Fatal error' "$log" | sed "s|$wt/||g" || true
+  say "log: $log"
+  exit 4
+fi
 
 summary=""
 [[ -d "$bundle" ]] && summary="$(xcresult_summary "$bundle" 2>/dev/null || true)"
