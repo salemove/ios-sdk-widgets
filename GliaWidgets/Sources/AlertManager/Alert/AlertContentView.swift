@@ -107,7 +107,11 @@ private extension AlertContentView {
     ) -> some View {
         if let text, !text.isEmpty {
             Text(text)
-                .setFont(font, textStyle: textStyle)
+                .alertFont(
+                    font,
+                    textStyle: textStyle,
+                    isScalingEnabled: style.accessibility.isFontScalingEnabled
+                )
                 .setColor(color)
                 .multilineTextAlignment(alignment.swiftUIAlignment.text)
                 .maxWidth(alignment: alignment.swiftUIAlignment.frame)
@@ -189,7 +193,11 @@ private struct AlertActionButton: View {
 
     var body: some View {
         Text(props.style.title)
-            .setFont(props.style.titleFont, textStyle: props.style.textStyle)
+            .alertFont(
+                props.style.titleFont,
+                textStyle: props.style.textStyle,
+                isScalingEnabled: props.style.accessibility.isFontScalingEnabled
+            )
             .setColor(props.style.titleColor)
             .lineLimit(1)
             .minimumScaleFactor(0.1)
@@ -249,6 +257,23 @@ private struct AlertActionButton: View {
 /// Alert gradients run from the leading to the trailing edge.
 private func alertBackground(_ colorType: ColorType) -> Background {
     Background(colorType, startPoint: .leading, endPoint: .trailing)
+}
+
+private extension View {
+    /// With font scaling turned off in the style, the font keeps its own size
+    /// instead of following the text size setting.
+    @ViewBuilder
+    func alertFont(
+        _ font: UIFont,
+        textStyle: UIFont.TextStyle,
+        isScalingEnabled: Bool
+    ) -> some View {
+        if isScalingEnabled {
+            setFont(font, textStyle: textStyle)
+        } else {
+            self.font(Font(font as CTFont))
+        }
+    }
 }
 
 private extension NSTextAlignment {
