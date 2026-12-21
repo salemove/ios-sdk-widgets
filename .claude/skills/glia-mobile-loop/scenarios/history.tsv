@@ -93,3 +93,7 @@
 2026-12-21T08:14:11	chat-follows-new-messages	PASS	-	b42c6d7c+	4.1.1	VERIFY-DRAFTS
 2026-12-21T08:15:36	chat-follows-new-messages	PASS	-	b42c6d7c+	4.1.1	VERIFY-DRAFTS
 2026-12-21T08:16:51	chat-follows-new-messages	PASS	-	b42c6d7c+	4.1.1	VERIFY-DRAFTS
+2026-12-21T12:24:43	chat-visitor-ends	PASS	-	2d18e354+	4.1.1	MOB-4777
+2026-12-21T12:25:41	chat-authenticated	PASS	-	2d18e354+	4.1.1	MOB-4777
+2026-12-21T12:26:21	chat-operator-ends-survey	PASS	-	2d18e354+	4.1.1	MOB-4777
+2026-12-21T12:26:45	chat-queued	PASS	-	2d18e354+	4.1.1	MOB-4777
