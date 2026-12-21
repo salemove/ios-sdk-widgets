@@ -75,7 +75,7 @@ final class VisitorCodeCoordinatorTests: XCTestCase {
     // Delegate
 
     @MainActor
-    func test_delegatePropsUpdated() async throws {
+    func test_viewControllerIsDrivenByCoordinatorViewModel() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = scene.windows.first
         let oldRootViewController = window?.rootViewController
@@ -83,18 +83,9 @@ final class VisitorCodeCoordinatorTests: XCTestCase {
         defer { window?.rootViewController = oldRootViewController }
         _ = await coordinator.start()
 
-        let newProps = CallVisualizer.VisitorCodeView.Props(
-            viewState: .error(refreshTap: .nop)
-        )
-        coordinator.viewModel?.delegate(
-            .propsUpdated(.init(visitorCodeViewProps: newProps))
-        )
-
-        switch coordinator.codeViewController?.props.visitorCodeViewProps.viewState {
-        case .error:
-            XCTAssertTrue(true)
-        default: XCTFail()
-        }
+        let viewModel = try XCTUnwrap(coordinator.viewModel)
+        XCTAssertTrue(coordinator.codeViewController?.model === viewModel)
+        XCTAssertEqual(viewModel.viewState, .success(visitorCode: "123456"))
     }
 
     @MainActor

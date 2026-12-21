@@ -782,7 +782,6 @@
 		C039FA832B19ED7D00DFD0E0 /* MediaPickerVoiceOverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C039FA822B19ED7D00DFD0E0 /* MediaPickerVoiceOverTests.swift */; };
 		C03A8047292BA76D00DDECA6 /* ChatViewControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C03A8046292BA76D00DDECA6 /* ChatViewControllerTests.swift */; };
 		C03A8049292BC8DB00DDECA6 /* CallViewControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C03A8048292BC8DB00DDECA6 /* CallViewControllerTests.swift */; };
-		C05AB01C295F416700AA381F /* VisitorCodeCloseButtonProperties.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05AB01B295F416700AA381F /* VisitorCodeCloseButtonProperties.swift */; };
 		C05C47FB2F1A6BE90009E8A3 /* RemoteImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05C47FA2F1A6BE40009E8A3 /* RemoteImageLoader.swift */; };
 		C05C47FD2F1F6F640009E8A3 /* ChatConnectViewHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05C47FC2F1F6F600009E8A3 /* ChatConnectViewHost.swift */; };
 		C05C47FF2F1F6FA70009E8A3 /* CallConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05C47FE2F1F6FA30009E8A3 /* CallConnectView.swift */; };
@@ -1945,7 +1944,6 @@
 		C039FA822B19ED7D00DFD0E0 /* MediaPickerVoiceOverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPickerVoiceOverTests.swift; sourceTree = "<group>"; };
 		C03A8046292BA76D00DDECA6 /* ChatViewControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewControllerTests.swift; sourceTree = "<group>"; };
 		C03A8048292BC8DB00DDECA6 /* CallViewControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallViewControllerTests.swift; sourceTree = "<group>"; };
-		C05AB01B295F416700AA381F /* VisitorCodeCloseButtonProperties.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitorCodeCloseButtonProperties.swift; sourceTree = "<group>"; };
 		C05C47FA2F1A6BE40009E8A3 /* RemoteImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteImageLoader.swift; sourceTree = "<group>"; };
 		C05C47FC2F1F6F600009E8A3 /* ChatConnectViewHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatConnectViewHost.swift; sourceTree = "<group>"; };
 		C05C47FE2F1F6FA30009E8A3 /* CallConnectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallConnectView.swift; sourceTree = "<group>"; };
@@ -3250,7 +3248,6 @@
 				1A60B01C2567FCAD00E53F53 /* ButtonProperties.swift */,
 				1A60B0222567FD2D00E53F53 /* CloseButtonProperties.swift */,
 				1A63B2EC257A312700508478 /* AlertCloseButtonProperties.swift */,
-				C05AB01B295F416700AA381F /* VisitorCodeCloseButtonProperties.swift */,
 			);
 			path = Properties;
 			sourceTree = "<group>";
@@ -6818,7 +6815,6 @@
 				9A8130BD27D7A53300220BBD /* FileUpload.Environment.Mock.swift in Sources */,
 				21C07F7A2D39095F00AEBE3E /* Glia+SnackBar.swift in Sources */,
 				1A60AFB22566821B00E53F53 /* Asset.swift in Sources */,
-				C05AB01C295F416700AA381F /* VisitorCodeCloseButtonProperties.swift in Sources */,
 				C09047862B7E2CC9003C437C /* QuickReplyButtonStyle.RemoteConfig.swift in Sources */,
 				AFA2FDEC28907D7C00428E6D /* EngagementCoordinator.Environment.swift in Sources */,
 				C09046B52B7D0A84003C437C /* WelcomeStyle.MessageWarningStyle.Accessibility.swift in Sources */,
