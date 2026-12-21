@@ -2,9 +2,17 @@ import SwiftUI
 
 struct Background: View {
     let colorType: ColorType
+    let startPoint: UnitPoint
+    let endPoint: UnitPoint
 
-    init(_ colorType: ColorType) {
+    init(
+        _ colorType: ColorType,
+        startPoint: UnitPoint = .top,
+        endPoint: UnitPoint = .bottom
+    ) {
         self.colorType = colorType
+        self.startPoint = startPoint
+        self.endPoint = endPoint
     }
 
     var body: some View {
@@ -17,8 +25,8 @@ struct Background: View {
                 .map { SwiftUI.Color($0) }
             LinearGradient(
                 colors: convertedColors,
-                startPoint: .top,
-                endPoint: .bottom
+                startPoint: startPoint,
+                endPoint: endPoint
             )
         }
     }

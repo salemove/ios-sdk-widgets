@@ -100,7 +100,7 @@ private extension SingleChoiceQuestionViewTests {
     func testOption(
         _ option: Survey.Option<String>,
         props: Survey.SingleChoiceQuestionView.Props,
-        expectedState: Survey.CheckboxView.State
+        expectedState: Survey.OptionState
     ) {
         let state = Survey.SingleChoiceQuestionView.handleSelection(
             with: props,

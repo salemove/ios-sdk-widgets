@@ -15,6 +15,23 @@ enum Survey {
     }
 }
 
+extension Survey {
+    enum OptionState {
+        case active, highlighted, selected
+
+        func accessibilityLabel(title: String) -> String {
+            switch self {
+            case .selected:
+                return Localization.Survey.Question.OptionButton.Selected.Accessibility.label
+                    .withButtonTitle(title)
+            case .active, .highlighted:
+                return Localization.Survey.Question.OptionButton.Unselected.Accessibility.label
+                    .withButtonTitle(title)
+            }
+        }
+    }
+}
+
 protocol SurveyQuestionPropsProtocol {
     var id: String { get }
     var isValid: Bool { get }

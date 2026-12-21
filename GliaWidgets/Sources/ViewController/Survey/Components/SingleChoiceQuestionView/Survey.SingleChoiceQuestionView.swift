@@ -1,123 +1,62 @@
 @_spi(GliaWidgets) internal import GliaCoreSDK
-import UIKit
+import SwiftUI
 
 extension Survey {
-    final class SingleChoiceQuestionView: BaseView {
-        var props: Props {
-            didSet { render() }
-        }
+    struct SingleChoiceQuestionView: SwiftUI.View {
+        let props: Props
+        let style: Theme.SurveyStyle.SingleQuestion
 
-        // MARK: - UI components
-
-        let title = UILabel().make {
-            $0.numberOfLines = 0
-        }
-        let optionsStack = UIStackView.make(.vertical, spacing: 24, distribution: .equalSpacing)()
-        lazy var validationError = ValidationErrorView(style: style.error)
-        lazy var contentStack = UIStackView.make(.vertical, spacing: 16)(
-            title,
-            optionsStack,
-            validationError
-        )
-
-        // MARK: - Lifycycle
-
-        init(
-            props: Props,
-            style: Theme.SurveyStyle.SingleQuestion
-        ) {
-            self.props = props
-            self.style = style
-            super.init()
-        }
-
-        required init() {
-            fatalError("init() has not been implemented")
-        }
-
-        override func setup() {
-            super.setup()
-            addSubview(contentStack)
-            render()
-        }
-
-        override func defineLayout() {
-            super.defineLayout()
-            NSLayoutConstraint.activate([
-                contentStack.topAnchor.constraint(equalTo: topAnchor),
-                contentStack.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
-                contentStack.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
-                contentStack.bottomAnchor.constraint(equalTo: bottomAnchor)
-            ])
-        }
-
-        func render() {
-            let delta = optionsStack.arrangedSubviews.count - props.options.count
-            switch delta {
-            case 0:
-                break
-            default:
-                (0..<abs(delta)).forEach { _ in
-                    optionsStack.addArrangedSubview(
+        var body: some SwiftUI.View {
+            VStack(spacing: 16) {
+                QuestionTitleView(
+                    title: props.title,
+                    isRequired: props.isRequired,
+                    accessibilityValue: props.accessibility.value,
+                    style: style.title
+                )
+                VStack(spacing: 24) {
+                    ForEach(props.options, id: \.value) { option in
                         CheckboxView(
+                            title: option.name,
+                            state: Self.checkboxState(with: props, option: option),
                             style: style.option,
-                            textStyle: style.option.title,
-                            checkedTintColor: .init(hex: style.tintColor)
+                            checkedTintColor: .init(hex: style.tintColor),
+                            onSelection: { option.select(option) }
                         )
-                    )
-                }
-            }
-
-            setFontScalingEnabled(
-                style.accessibility.isFontScalingEnabled,
-                for: title
-            )
-            title.attributedText = .withRequiredSymbol(
-                foregroundColor: .init(hex: style.title.color),
-                font: style.title.font,
-                isRequired: props.isRequired,
-                text: props.title
-            )
-            title.textAlignment = style.title.alignment
-
-            title.accessibilityLabel = props.title
-            title.accessibilityValue = props.accessibility.value
-
-            zip(props.options, optionsStack.arrangedSubviews)
-                .forEach { opt, view in
-                    guard let checkboxView = view as? CheckboxView else { return }
-
-                    let state = Self.handleSelection(with: props, option: opt)
-
-                    checkboxView.props = .init(
-                        title: opt.name,
-                        state: state
-                    ) {
-                        opt.select(opt)
                     }
                 }
-            validationError.isHidden = !props.showValidationError
+                if props.showValidationError {
+                    ValidationErrorView(style: style.error)
+                }
+            }
+            .onAppear {
+                props.options.forEach { Self.handleSelection(with: props, option: $0) }
+            }
         }
 
-        static func handleSelection(
+        static func checkboxState(
             with props: Props,
-            option opt: Survey.Option<String>
-        ) -> CheckboxView.State {
-            // If user selected or it should be selected by default.
-            let isSelected = props.selected == opt || (props.defaultOption == opt && props.selected == nil)
-
-            // Trigger selection manually because the option has
-            // been selected by default, not because of user input.
-            if isSelected, props.selected == nil {
-                opt.select(opt)
-            }
-
+            option: Survey.Option<String>
+        ) -> OptionState {
+            let isSelected = props.selected == option || (props.defaultOption == option && props.selected == nil)
             return isSelected ? .selected : .active
         }
 
-        // MARK: - Private
+        @discardableResult
+        static func handleSelection(
+            with props: Props,
+            option opt: Survey.Option<String>
+        ) -> OptionState {
+            let state = checkboxState(with: props, option: opt)
 
-        private let style: Theme.SurveyStyle.SingleQuestion
+            // Trigger selection manually because the option has
+            // been selected by default, not because of user input.
+            if state == .selected, props.selected == nil {
+                opt.select(opt)
+            }
+
+            return state
+        }
     }
 }
 
