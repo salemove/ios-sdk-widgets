@@ -17,6 +17,10 @@ extension ChatView: UITableViewDataSource {
             let cell: ChatItemCell = tableView.dequeue(cellFor: indexPath)
         else { return UITableViewCell() }
         cell.content = content(for: item)
+        cell.messageAccessibility = { [weak self, weak tableView, weak cell] in
+            guard let self, let tableView, let cell, let indexPath = tableView.indexPath(for: cell) else { return nil }
+            return messageAccessibility(at: indexPath)
+        }
         return cell
     }
 

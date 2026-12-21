@@ -9,5 +9,6 @@ protocol DeeplinkHandler {
 
 struct DeeplinkContext {
     let appState: AppState
+    let actions: DeeplinkActions
     let showSettings: @MainActor () -> Void
 }

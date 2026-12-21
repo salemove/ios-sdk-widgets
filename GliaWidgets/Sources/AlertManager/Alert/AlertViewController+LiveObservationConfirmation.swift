@@ -46,7 +46,8 @@ extension AlertViewController {
                     .init { [weak self] in
                         await self?.dismissThenPerform(declined)
                     }
-                )
+                ),
+                accessibilityIdentifier: "alert_negative_button"
             )
         )
 
@@ -57,7 +58,8 @@ extension AlertViewController {
                     .init { [weak self] in
                         await self?.dismissThenPerform(accepted)
                     }
-                )
+                ),
+                accessibilityIdentifier: "alert_positive_button"
             )
         )
         alertView.addActionView(declineButton)

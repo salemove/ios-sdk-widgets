@@ -5,15 +5,32 @@ final class DeeplinksService {
     private let context: DeeplinkContext
     private let handlers: [Host: DeeplinkHandler.Type]
 
-    init(
+    convenience init(
         appState: AppState,
         showSettings: @MainActor @escaping () -> Void
     ) {
-        self.context = DeeplinkContext(appState: appState, showSettings: showSettings)
-        self.handlers = [
-            .configure: ConfigurationDeeplinkHandler.self,
-            .widgets: SettingsDeeplinkHandler.self
-        ]
+        self.init(
+            context: DeeplinkContext(
+                appState: appState,
+                actions: appState,
+                showSettings: showSettings
+            ),
+            handlers: [
+                .configure: ConfigurationDeeplinkHandler.self,
+                .widgets: SettingsDeeplinkHandler.self,
+                .engagement: EngagementDeeplinkHandler.self,
+                .session: SessionDeeplinkHandler.self,
+                .auth: AuthenticationDeeplinkHandler.self
+            ]
+        )
+    }
+
+    init(
+        context: DeeplinkContext,
+        handlers: [Host: DeeplinkHandler.Type]
+    ) {
+        self.context = context
+        self.handlers = handlers
     }
 
     @discardableResult
@@ -27,7 +44,8 @@ final class DeeplinksService {
               let host = components.host,
               let deeplink = Host(rawValue: host),
               let deeplinkHandler = handlers[deeplink] else {
-            debugPrint("URL is not valid. url='\(link.absoluteString)'.")
+            // The host is logged instead of the URL, as query items may carry tokens.
+            debugPrint("URL is not valid. host='\(link.host ?? "")'.")
             return false
         }
 
@@ -43,5 +61,8 @@ extension DeeplinksService {
     enum Host: String {
         case configure
         case widgets
+        case engagement
+        case session
+        case auth
     }
 }

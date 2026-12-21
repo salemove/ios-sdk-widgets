@@ -63,6 +63,22 @@ class ChatItemCell: UITableViewCell {
         }
     }
 
+    /// Resolved on every read, because the message's position changes
+    /// when rows are inserted above it.
+    var messageAccessibility: (() -> MessageAccessibility?)?
+
+    // The cell is not an accessibility element, so VoiceOver does not read
+    // these values; they only let UI automation find a message and its text.
+    override var accessibilityIdentifier: String? {
+        get { messageAccessibility?()?.identifier ?? super.accessibilityIdentifier }
+        set { super.accessibilityIdentifier = newValue }
+    }
+
+    override var accessibilityValue: String? {
+        get { messageAccessibility?()?.text ?? super.accessibilityValue }
+        set { super.accessibilityValue = newValue }
+    }
+
     private let stackView = UIStackView()
 
     public override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -79,6 +95,7 @@ class ChatItemCell: UITableViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         content = .none
+        messageAccessibility = nil
     }
 
     private func setup() {
@@ -96,5 +113,12 @@ class ChatItemCell: UITableViewCell {
         constraints += stackView.layoutInSuperview(edges: .horizontal)
         constraints += stackView.layoutInSuperview(edges: .top)
         constraints += stackView.layoutInSuperview(edges: .bottom, priority: .defaultHigh)
+    }
+}
+
+extension ChatItemCell {
+    struct MessageAccessibility: Equatable {
+        let identifier: String
+        let text: String
     }
 }

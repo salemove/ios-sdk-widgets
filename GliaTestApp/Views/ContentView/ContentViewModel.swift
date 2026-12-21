@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import GliaWidgets
 
@@ -14,13 +15,23 @@ extension ContentView {
         @Published var jwtToken = ""
         @Published var accessToken = ""
         @Published var configurationState: ConfigurationState = .idle
-        @Published var isAuthenticated = false
         @Published var isEntryWidgetEmbedded = false
         @Published var isVisitorCodeEmbedded = false
 
-        private var authentication: Glia.Authentication?
         private var entryWidgetContainerView: UIView?
         private var visitorCodeContainerView: UIView?
+        private var cancellables = Set<AnyCancellable>()
+
+        // Authentication lives in `AppState`, so that deeplinks and this screen share it.
+        var isAuthenticated: Bool {
+            get { appState.isVisitorAuthenticated }
+            set { appState.isVisitorAuthenticated = newValue }
+        }
+
+        private var authentication: Glia.Authentication? {
+            get { appState.authentication }
+            set { appState.authentication = newValue }
+        }
 
         var autoConfigureEnabled: Bool {
             get { appState.autoConfigureEnabled }
@@ -42,6 +53,16 @@ extension ContentView {
 
         init(appState: AppState) {
             self.appState = appState
+
+            appState.objectWillChange
+                .sink { [weak self] _ in self?.objectWillChange.send() }
+                .store(in: &cancellables)
+
+            // Deeplinks can configure the SDK without this screen.
+            appState.$isConfigured
+                .filter { $0 }
+                .sink { [weak self] _ in self?.configurationState = .configured }
+                .store(in: &cancellables)
         }
     }
 }

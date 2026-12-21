@@ -43,6 +43,8 @@ class AlertViewController: UIViewController, Replaceable {
             view.backgroundColor = UIColor.black.withAlphaComponent(0.2)
             view.isUserInteractionEnabled = true
         }
+        // Alert-specific identifiers stay on the alert view itself.
+        view.accessibilityIdentifier = "alert_root"
 
         self.view = view
     }

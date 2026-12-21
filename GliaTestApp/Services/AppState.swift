@@ -33,9 +33,15 @@ final class AppState: ObservableObject {
     @Published var isConfigured: Bool = false
     @Published var currentEngagement: EngagementKind?
     @Published var authentication: Glia.Authentication?
+    @Published var isVisitorAuthenticated = false
+    /// Short, non-PII code of the last failed harness action; empty when the last action succeeded.
+    @Published var harnessLastError = ""
 
     var engagementLauncher: EngagementLauncher?
     var entryWidget: EntryWidget?
+    let engagementStateTracker = EngagementStateTracker()
+    var harnessMarkersWindow: HarnessMarkersWindow?
+    var harnessCancellables = Set<AnyCancellable>()
 
     private var cancellables = Set<AnyCancellable>()
 

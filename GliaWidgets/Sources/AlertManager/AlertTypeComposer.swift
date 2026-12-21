@@ -153,7 +153,7 @@ private extension AlertManager.AlertTypeComposer {
         logDialogShown(dialog: .unexpectedError)
         return .message(
             conf: theme.alertConfiguration.unexpectedError,
-            accessibilityIdentifier: nil,
+            accessibilityIdentifier: "alert_unexpected_error",
             dismissed: {
                 logButtonClicked(button: .close, dialog: .unexpectedError)
                 await dismissed?()
@@ -167,7 +167,7 @@ private extension AlertManager.AlertTypeComposer {
         logDialogShown(dialog: .unavailableMediaSource)
         return .message(
             conf: theme.alertConfiguration.mediaSourceNotAvailable,
-            accessibilityIdentifier: nil,
+            accessibilityIdentifier: "alert_media_source_not_available",
             dismissed: {
                 logButtonClicked(button: .close, dialog: .unavailableMediaSource)
 
@@ -208,7 +208,7 @@ private extension AlertManager.AlertTypeComposer {
         logDialogShown(dialog: .unsupportedGvaBroadcast)
         return .message(
             conf: theme.alertConfiguration.unsupportedGvaBroadcastError,
-            accessibilityIdentifier: nil,
+            accessibilityIdentifier: "alert_unsupported_gva_broadcast",
             dismissed: {
                 logButtonClicked(button: .ok, dialog: .unsupportedGvaBroadcast)
                 dismissed?()

@@ -43,8 +43,12 @@ struct GliaTestApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .handlePushNotification)) { _ in
                     handleSecureMessagePush()
                 }
+                .onAppear {
+                    appState.installHarnessMarkers()
+                }
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
+                        appState.installHarnessMarkers()
                         handleProcessEnvironment()
                     }
                 }
