@@ -47,6 +47,9 @@ rules and steps: `SKILL.md`. One file per flow: `flows/`.
 - `/glia-mobile-loop MOB-1234` — start, or resume after an interruption (state in
   `runs/MOB-1234/state.md`). Bug or task is taken from the ticket's issue type; you see it with the
   criteria and can change it there.
+- Add `base=<branch>` to start the ticket from another branch than the default base (for example
+  one that has the test app hooks before they are merged). `base=origin/<name>` is the remote
+  branch; `base=<name>` is your local branch as it is now. The draft PR is opened against it.
 - Add `core=released` to run against the Core pinned on the base branch instead of a local checkout.
 - `/glia-mobile-loop MOB-1234 abort` — stop the run and release the lock.
 - One ticket at a time (`~/.glia-mobile-loop/lock`).

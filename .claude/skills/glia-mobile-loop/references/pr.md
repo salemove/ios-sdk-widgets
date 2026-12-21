@@ -39,7 +39,9 @@ Rejected (remote branch exists with other commits) → STOP and ask.
 
 ## 4. Draft PR(s)
 
-Base = `SDK_BASE` (SDK) / `CORE_BASE` (core) without `origin/`.
+Base = `SDK_BASE` (SDK) / `CORE_BASE` (core) without `origin/`. With a `base=` argument `SDK_BASE` is that
+branch: check with `git -C WT merge-base --is-ancestor $(git -C WT merge-base HEAD <SDK_BASE>) origin/<base>`
+after a fetch that `origin` has it and every commit the ticket started from; if not, STOP and name the branch to push.
 Title = the commit subject.
 
 Body (`RUN/pr-body-<repo>.md`): start from that worktree's `.github/PULL_REQUEST_TEMPLATE.md`

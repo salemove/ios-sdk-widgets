@@ -1,7 +1,7 @@
 ---
 name: glia-mobile-loop
 description: Glia mobile SDK loop with two modes. Ticket mode takes one Jira ticket to a verified DRAFT pull request, proven end to end on the platform's simulator or emulator against a live GliaHub operator (platform taken from the repo: iOS is set up); it reads the ticket's issue type itself and, for a bug, first confirms the bug exists. Regression mode runs every scenario against a branch and changes no code. Run only when the user types /glia-mobile-loop <MOB-1234> or /glia-mobile-loop regression <branch> (or /glia-mobile-loop <MOB-1234> abort).
-argument-hint: <MOB-1234 | regression <branch>> [core=released] [abort]
+argument-hint: <MOB-1234 | regression <branch>> [base=<branch>] [core=released] [abort]
 disable-model-invocation: true
 allowed-tools:
   - Read
@@ -28,6 +28,7 @@ allowed-tools:
   - Bash(git -C * show *)
   - Bash(git -C * rev-parse *)
   - Bash(git -C * merge-base *)
+  - Bash(git -C * fetch origin *)
   - Bash(git -C * add *)
   - Bash(git -C * commit *)
   - Bash(git -C * push -u origin MOB-*)
@@ -51,7 +52,7 @@ own. Follow both literally; stop only where they say "STOP".
 
 ## Mode
 
-`$ARGUMENTS` is `<MOB-1234> [core=released] [abort]` or `regression <branch>`.
+`$ARGUMENTS` is `<MOB-1234> [base=<branch>] [core=released] [abort]` or `regression <branch>`.
 
 | Mode | `$ARGUMENTS` starts with | Flow file | Ends with |
 |------|--------------------------|-----------|-----------|
@@ -59,6 +60,14 @@ own. Follow both literally; stop only where they say "STOP".
 | `regression` | the word `regression` | `SK/flows/regression.md` (read it now, before step 1) | report + failure log |
 
 Anything else: STOP and ask. Record `mode:` in `state.md`.
+
+`base=<branch>` (ticket mode) starts the ticket from that branch of the SDK repo and not from
+`SDK_BASE`: for work that builds on a branch not merged yet. `base=origin/<name>` is the branch on
+the remote (fetched first); `base=<name>` without `origin/` is the local branch as it is now,
+unpushed commits included. The draft PR is opened against the same branch, so before step 10 it
+must exist on `origin` and hold every commit the ticket started from; if not, STOP at step 10 and
+say which branch has to be pushed (never push it yourself). Record `base:` in `state.md`. Core
+keeps its own base (`CORE_BASE`).
 
 Ticket mode works out by itself whether the ticket is a bug or a task; the owner does not say it.
 Step 2 reads the issue type: Bug means kind `bug`, every other type means kind `task`. Read that
@@ -197,8 +206,8 @@ Decide and record in `state.md`:
 The worktree comes before the criteria, so the criteria are written and challenged against the code
 the run will change.
 
-1. Core mode `local`: `SK/scripts/worktree-create T <slug> --core` (creates `WT` and `CWT`, branch `T-slug` in both, switches `WT` to local core). Core mode `released`: `SK/scripts/worktree-create T <slug>` (only `WT`; the build uses the Core pinned on the base branch). 0 → record branch/paths from `SK/scripts/repos T` in `state.md`. 1 → STOP: branch checked out elsewhere (maybe the owner's checkout) — ask. 3 → fix the named precondition or STOP. 4 → retry once, then STOP.
-2. **App hooks present?** Grep `WT/<TEST_APP_DIR>` for `harness_engagement_state`; it must match. If not: STOP — "the phase-1 app hooks are not on the base branch; scenarios cannot run".
+1. Core mode `local`: `SK/scripts/worktree-create T <slug> --core` (creates `WT` and `CWT`, branch `T-slug` in both, switches `WT` to local core). Core mode `released`: `SK/scripts/worktree-create T <slug>` (only `WT`; the build uses the Core pinned on the base branch). With `base=<branch>` add `--base <branch>` as typed; exit 3 then means that branch was not found. 0 → record branch/paths from `SK/scripts/repos T` in `state.md`. 1 → STOP: branch checked out elsewhere (maybe the owner's checkout) — ask. 3 → fix the named precondition or STOP. 4 → retry once, then STOP.
+2. **App hooks present?** Grep `WT/<TEST_APP_DIR>` for `harness_engagement_state`; it must match. If not: STOP — "the phase-1 app hooks are not on the base branch; scenarios cannot run. Start the ticket with `base=<a branch that has them>`".
 3. Baseline: `SK/scripts/build WT --run T` on the untouched branch. 0 → go on. 1 → if the errors match the core signature in `PLATFORM_DIR/gates.md` ("unreleased core"), STOP and say exactly that; any other compile error on untouched code → STOP: "base branch does not build". 4 → retry once, then STOP.
 4. **Scope** (binding): read the code in `WT` and `CWT` along the path the ticket describes and decide `sdk`, `core` or `both` by where the change must go. Record in `state.md`. With local core `CWT` always exists; it gets edits and a PR only when core is in scope. With released core there is no `CWT`: a ticket whose change must go into core cannot run that way — STOP and say so. Core-only tasks are still verified through the test app in `WT`.
 
@@ -334,7 +343,7 @@ Each STOP: update `state.md` (`status: waiting-owner`, `question:`), state the e
 - Only iOS is set up; an Android repo stops at the platform check until `platforms/android/` exists (`SK/platforms/README.md`).
 - The simulator has no camera. Video scenarios see the harness fake camera's picture, not a real one; a real camera needs a real device, which the harness does not drive.
 - `regression` runs scenarios only and needs the test app hooks on the branch under test; no branch on `origin` has them yet, so it stops at its hook check until they are merged (`SK/flows/regression.md`).
-- The phase-1 app hooks must be on the SDK base branch (step 3.2).
+- The phase-1 app hooks must be on the branch the ticket starts from (step 3.2). Until they are merged into `SDK_BASE`, start tickets with `base=<the branch that has them>`.
 - Lenses and the diff review are model judgement: they shape the criteria and can fail an attempt, but they never pass one. Each ticket costs six lens agents once and one review agent per attempt.
 - On iOS the SDK base branch builds only against unreleased core, hence local core by default; `core=released` runs against the base branch's own pins (steps 1.3 and 3.1).
 - Core unit tests have no harness script yet (`PLATFORM_DIR/gates.md`).

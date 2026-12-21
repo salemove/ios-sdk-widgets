@@ -22,7 +22,7 @@ summary:
 ## Worktrees (from ~/.glia-mobile-loop/worktrees/MOB-XXXX/meta)
 branch:                    # MOB-XXXX-slug, same name in both repos
 sdk_worktree:
-sdk_base:              # SDK_BASE from scripts/repos
+sdk_base:                  # SDK_BASE from scripts/repos, or the base= argument
 core_worktree:
 core_base:
 core_mode:                 # local (core-local --status)
