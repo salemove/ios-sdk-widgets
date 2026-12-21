@@ -5,20 +5,25 @@ app on a simulator or emulator, a real operator in GliaHub. The flow, scenarios,
 are platform-neutral; each platform's tooling is isolated in `platforms/<name>/` and chosen from the
 repo the skill is used in (`platforms/README.md`). Set up today: iOS. The SDK repo is detected from the checkout the skill is used in; what cannot be
 detected (Core repo, base branches) is in `platforms/<name>/repos.conf`; `scripts/repos` prints both.
-Three modes:
+Two modes:
 
 | Command | What it does |
 |---------|--------------|
-| `/glia-mobile-loop task MOB-1234` | implements the ticket and opens a verified DRAFT pull request |
-| `/glia-mobile-loop bug MOB-1234` | finds the suspected cause, reproduces the bug to confirm it exists, then fixes it the same way. Not reproduced → it stops and reports to you |
-| `/glia-mobile-loop regression <build>` | checks a build with the verified scenarios; changes no code. Not built yet |
+| `/glia-mobile-loop MOB-1234` | ticket mode: implements the ticket and opens a verified DRAFT pull request. It reads the issue type itself. For a Bug it first finds the suspected cause and reproduces the bug to confirm it exists; not reproduced → it stops and reports to you |
+| `/glia-mobile-loop regression <branch>` | checks a branch with the scenarios that exist; changes no code |
+
+Before you see the criteria, six read-only agents challenge the draft, one lens each: requirements
+(with the ticket's Confluence docs), code and architecture, variants, failure paths, regression risk
+and testability. Their findings are folded in, so you review only the refined criteria. The written
+code is reviewed once more against the architecture, best practice and thread safety before any
+scenario runs (`references/lenses.md`).
 
 You approve the acceptance criteria once; the rest runs on its own and stops to ask only when it
 must. It never merges, never marks a PR ready, never changes Jira. GliaHub is used as a tool to
 drive the visitor side; nothing about GliaHub itself is tested.
 
 The original design and decisions: `PLAN.md` (written when this was called glia-mobile-loop). The shared
-rules and steps: `SKILL.md`. One file per mode: `flows/`.
+rules and steps: `SKILL.md`. One file per flow: `flows/`.
 
 ## Setup checklist (once per Mac)
 
@@ -39,8 +44,9 @@ rules and steps: `SKILL.md`. One file per mode: `flows/`.
 
 ## Using it
 
-- `/glia-mobile-loop task MOB-1234` or `bug MOB-1234` — start, or resume after an interruption (state in
-  `runs/MOB-1234/state.md`). Without the mode word it is taken from the ticket's issue type.
+- `/glia-mobile-loop MOB-1234` — start, or resume after an interruption (state in
+  `runs/MOB-1234/state.md`). Bug or task is taken from the ticket's issue type; you see it with the
+  criteria and can change it there.
 - Add `core=released` to run against the Core pinned on the base branch instead of a local checkout.
 - `/glia-mobile-loop MOB-1234 abort` — stop the run and release the lock.
 - One ticket at a time (`~/.glia-mobile-loop/lock`).
@@ -70,7 +76,7 @@ match `*/glia-mobile-loop/scripts/*`.
 | Path | What |
 |------|------|
 | `SKILL.md` | shared rules and the numbered steps |
-| `flows/` | one file per mode: `task.md`, `bug.md`, `regression.md` |
+| `flows/` | ticket mode: `bug.md` and `task.md` (chosen from the issue type); `regression.md` |
 | `failures/` | the failure log (git-ignored) |
 | `references/` | detail read on demand: gates, scenarios/reproduction, commit/PR |
 | `templates/` | criteria, state, attempt report, final report, not-reproduced report, PR body, verifier prompt |

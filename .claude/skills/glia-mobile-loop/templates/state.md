@@ -4,17 +4,17 @@
      Non-secret values only: never env values or tokens. -->
 
 status: running            # running | waiting-owner | done | stopped | aborted
-mode:                      # task | bug | regression
+mode:                      # ticket | regression
 platform:                  # ios | android (scripts/platform)
 core_mode:                 # local | released
-step: 1                    # 1–11, the step to do next (or the one waiting)
+step: 1                    # 1–11 (also 7b), the step to do next (or the one waiting)
 attempt: 0                 # 0 before step 6, then 1–5
 question:                  # when waiting-owner: the exact question / fix asked for
 updated:                   # ISO time
 cost:                      # Total line of runs/MOB-XXXX/cost.md, refreshed at every STOP and at the end
 
 ## Ticket
-kind:                      # task | bug
+kind:                      # task | bug, from the ticket's issue type (ticket mode)
 scope:                     # sdk | core | both
 slug:
 summary:
@@ -29,6 +29,8 @@ core_mode:                 # local (core-local --status)
 baseline_build:            # exit code + log path
 
 ## Criteria
+lenses:                    # ISO time the six ran; files in runs/MOB-XXXX/lenses/ (a lens without a result: name it)
+lens_questions:            # questions asked at the gate and the owner's answers, or none
 criteria_approved:         # ISO time; file runs/MOB-XXXX/criteria.approved.md
 unit_tests:                # criterion # -> Target/Class/testMethod
 #  3 -> <test id, e.g. Target/FooTests/testBar>
@@ -48,8 +50,8 @@ core_test_command:
 <!-- - <ISO time> <decision, verbatim where possible> -->
 
 ## History
-| Attempt | Gates | Scenarios | Verifier | Verdict | Report |
-|---------|-------|-----------|----------|---------|--------|
+| Attempt | Gates | Diff review | Scenarios | Verifier | Verdict | Report |
+|---------|-------|-------------|-----------|----------|---------|--------|
 
 ## Result
 pr_core:

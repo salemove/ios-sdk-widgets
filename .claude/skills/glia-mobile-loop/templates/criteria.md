@@ -4,14 +4,15 @@ file; drop this comment.
 
 Rules:
 - Title line: "<T> — <ticket summary in ≤8 words>".
-- At most 6 numbered lines. One behaviour per line. Plain language, "When …, then …".
+- At most 8 numbered lines. One behaviour per line. Plain language, "When …, then …".
 - Every line starts with a tag:
     [sim]    asserted by a simulator scenario step (visitor or operator side)
     [unit]   asserted by a unit test (logic not observable on the simulator, error paths, timing)
     [manual] needs a person (real camera/microphone, push, devices); listed in the PR, not verified
 - Observable outcome only: no implementation detail, no file names, no "should probably".
 - Bugs: line 1 states the correct behaviour that the bug breaks.
-- End with exactly one "Not covered:" line (simulator limits, out-of-scope parts, assumptions on a vague ticket).
+- End with exactly one "Not covered:" line (simulator limits, out-of-scope parts, assumptions on a vague ticket,
+  and lens findings that are real but outside this ticket; SK/references/lenses.md).
 - Vague ticket: write your best reading; put what you assumed into "Not covered:" as "Assumed: …".
 -->
 

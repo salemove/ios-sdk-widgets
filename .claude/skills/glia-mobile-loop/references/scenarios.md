@@ -73,7 +73,7 @@ The rules and the outcome table are in `SK/flows/bug.md`. The mechanics:
    `repro_step` in `state.md`. Give it `status: unverified`.
 2. Validate it (`scenario-run --dry-run <path>`).
 3. Check the code is untouched: `git -C WT status --porcelain` (and `CWT`) prints nothing; the
-   baseline build from step 4.3 is current.
+   baseline build from step 3.3 is current.
 4. Run 1: `SK/scripts/scenario-run SK/runs/T/scenarios/T-repro WT --run T --prepare --video-on-failure`
    (no `--retry`). Copy `RUN/scenario/T-repro` to `RUN/repro/run-1/`.
 5. Run 2 only if run 1 did not fail at `repro_step`. Copy to `RUN/repro/run-2/`.

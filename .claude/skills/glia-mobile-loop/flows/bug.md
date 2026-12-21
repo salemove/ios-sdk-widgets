@@ -1,11 +1,14 @@
-# Flow: bug
+# Flow: bug (ticket mode, kind `bug`)
 
 A bug is confirmed first and fixed second. Steps are the numbered ones in `SK/SKILL.md`; step 5 is
 defined here. Detail for running scenarios: `SK/references/scenarios.md` → "Reproduction".
 
-Order: 1 Preflight → 2 Read the ticket → 3 Acceptance criteria (human gate) → 4 Worktrees and
-baseline → **5a Suspected cause → 5b Reproduce** → 6 Implement + unit tests → 7 Gates →
-8 Simulator scenarios → 9 Verifier → 10 Verdict → (11).
+Order: 1 Preflight → 2 Read the ticket and its docs → 3 Worktrees and baseline → 4 Acceptance
+criteria (draft, lenses, human gate) → **5a Suspected cause → 5b Reproduce** → 6 Implement + unit
+tests → 7 Gates → 7b Diff review → 8 Simulator scenarios → 9 Verifier → 10 Verdict → (11).
+
+In step 4 the `requirements` lens asks for the exact conditions under which the bug shows; what it
+finds (`RUN/lenses/requirements.md`) is input for 5a.
 
 No code is changed before step 5b has an outcome.
 

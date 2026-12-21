@@ -34,6 +34,11 @@ folder (never a home directory). No env values, tokens, site or queue ids.
 | 3 | unit | `<test id>` | PASS | |
 | 4 | manual | not verified by the harness | — | needs a person |
 
+#### What was considered (lenses, before coding)
+
+<one line per lens that changed something: `<lens>`: <what it added or changed in the criteria, or the guidance it gave>. A lens with no result: say so.>
+[Regression checks added by the regression lens: `<scenario>` (<why>), …]
+
 #### Scenario results
 
 <per scenario: name, verdict, then the result.md table of the try that passed>
@@ -46,6 +51,7 @@ folder (never a home directory). No env values, tokens, site or queue ids.
 | Unit tests (<the targets that ran>) | PASS | <passed>/<total> |
 | [Core unit tests] | PASS | `<exact command>` |
 | Lint (changed lines) | PASS | |
+| Diff review (architecture, best practice, thread safety, customer contract) | NO DEFECT | [notes: `<file:line>` <note>; …] |
 | Snapshot tests (report only, not blocking) | <passed>/<total> | [failing: … · references need updating in <SNAPSHOTS_REPO> (owner)] [not run: <reason>] |
 | [Pre-existing failure accepted by owner] | — | `<test>`: fails on the base commit too |
 

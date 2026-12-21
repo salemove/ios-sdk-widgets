@@ -1,15 +1,16 @@
-# Flow: task
+# Flow: task (ticket mode, kind `task`)
 
-A Jira task becomes a verified draft PR. Steps are the numbered ones in `SK/SKILL.md`.
+A Jira ticket that is not a bug becomes a verified draft PR. Steps are the numbered ones in `SK/SKILL.md`.
 
-Order: 1 Preflight → 2 Read the ticket → 3 Acceptance criteria (the only human gate) →
-4 Worktrees and baseline → 6 Implement + unit tests → 7 Gates → 8 Simulator scenarios →
-9 Verifier → 10 Verdict → (11 after attempt 5 fails). There is no step 5.
+Order: 1 Preflight → 2 Read the ticket and its docs → 3 Worktrees and baseline →
+4 Acceptance criteria (draft, lenses, the only human gate) → 6 Implement + unit tests → 7 Gates →
+7b Diff review → 8 Simulator scenarios → 9 Verifier → 10 Verdict → (11 after attempt 5 fails).
+There is no step 5.
 
-Notes for this mode:
+Notes for this kind:
 
-- If the ticket's issue type is Bug, this is the wrong flow: tell the owner and switch to
-  `SK/flows/bug.md` unless they typed `task` on purpose.
+- The kind comes from the ticket's issue type (SKILL.md → Mode). A Bug ticket is here only when the
+  owner chose "Treat as task" at the criteria gate.
 - No `[sim]` criterion at all: step 8 still runs the nearest verified scenario as a regression check,
   and says in `scenario-map.md` why that one.
 - A scenario written for this ticket lives in `RUN/scenarios/` and is a draft by definition. A
