@@ -5,8 +5,6 @@ extension Survey {
         @ObservedObject var model: Model
         @FocusState private var focusedQuestionId: String?
         @SwiftUI.State private var questionsHeight: CGFloat?
-        @SwiftUI.Environment(\.sizeCategory) private var sizeCategory
-        @SwiftUI.Environment(\.verticalSizeClass) private var verticalSizeClass
 
         var body: some SwiftUI.View {
             GeometryReader { geometry in
@@ -137,23 +135,11 @@ private extension Survey.ContentView {
         }
     }
 
-    // Side by side the titles of the two buttons only fit whole at accessibility sizes
-    // when the screen is wide, so in portrait the buttons take a row each.
-    var areButtonsStacked: Bool {
-        sizeCategory.isAccessibilityCategory && verticalSizeClass == .regular
-    }
-
     var buttons: some SwiftUI.View {
-        Group {
-            if areButtonsStacked {
-                VStack(spacing: 16) { actionButtons }
-            } else {
-                HStack(spacing: 16) { actionButtons }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(Self.contentPadding)
-        .background(sheetBackground.barShadow())
+        HStack(spacing: 16) { actionButtons }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Self.contentPadding)
+            .background(sheetBackground.barShadow())
     }
 
     @ViewBuilder
