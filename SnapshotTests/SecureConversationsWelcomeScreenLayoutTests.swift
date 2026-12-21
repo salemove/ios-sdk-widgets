@@ -61,6 +61,19 @@ final class SecureConversationsWelcomeScreenLayoutTests: SnapshotTestCase {
         viewController.assertSnapshot(as: .image, in: .landscape)
     }
 
+    func test_welcomeViewWithHeaderBackButton() {
+        var style = theme.secureConversationsWelcome
+        style.header.backButton = theme.chat.header.backButton
+        let props = Self.makeWelcomeProps(theme: style)
+        let viewController = SecureConversations.WelcomeViewController(
+            viewModel: .init(environment: .mock, availability: .mock()),
+            props: props,
+            environment: .mock()
+        )
+        viewController.assertSnapshot(as: .image, in: .portrait)
+        viewController.assertSnapshot(as: .image, in: .landscape)
+    }
+
     // MARK: - Helpers
 
     func uploadedFileProps() -> SecureConversations.FileUploadView.Props {
