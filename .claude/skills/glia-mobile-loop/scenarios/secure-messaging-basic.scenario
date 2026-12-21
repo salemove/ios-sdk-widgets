@@ -1,10 +1,18 @@
-# secure-messaging-basic: DRAFT, UNVERIFIED (phase 7). Never run against the harness site.
-# An authenticated visitor opens Secure Messaging and sends a message.
-# Needs GLIA_HARNESS_JWT_SCRIPT (env-check --need jwt). The operator side of secure messaging
-# (hub inbox) has no operator command yet, so the operator does not take part; the visitor
-# side only checks that sending raised no error.
-title: Authenticated visitor sends a secure message
-status: unverified
+# secure-messaging-basic: nothing pending, nothing unread -> Secure Messaging opens the welcome
+# screen. The visitor sends a message, sees the confirmation, and the message reaches the operator.
+# Needs GLIA_HARNESS_JWT_SCRIPT (env-check --need jwt).
+#
+# The SDK opens the transcript instead of the welcome screen while a secure conversation is
+# pending or the visitor has unread messages (SecureConversations.PendingInteraction). Each case
+# has its own scenario: secure-messaging-pending, secure-messaging-unread,
+# secure-messaging-mark-read, secure-messaging-leave-dialog.
+#
+# The last steps leave the visitor clean for the next run: the operator ends the conversation
+# (nothing pending) and the visitor keeps the transcript open for more than 6 seconds (nothing
+# unread).
+# Verified 2026-12-18: 3 live passes in a row; shown failing: 20261218-180340-secure-messaging-basic-negative-step15; screenshots reviewed by the owner.
+title: Nothing pending: welcome screen, message sent and delivered
+status: verified
 
 visitor: authenticate
 expect: auth authenticated within 30s
@@ -13,6 +21,16 @@ visitor: start secure_messaging
 expect: state secure_messaging
 expect: screen secure_messaging
 visitor: send secure message "Secure hello {run}"
+expect: screen secure_message_sent within 20s
 expect: no error
+operator: accept within 60s
+operator: expect-message "Secure hello {run}"
+operator: end
+visitor: tap check messages
+expect: screen secure_transcript
+expect: message from visitor "Secure hello {run}"
+visitor: wait 8s
+visitor: close engagement screen
+expect: screen main
 visitor: deauthenticate
 expect: auth unauthenticated within 30s

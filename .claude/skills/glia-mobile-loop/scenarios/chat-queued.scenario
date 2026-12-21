@@ -1,7 +1,7 @@
 # chat-queued: phase 3 "done when" (start chat -> queued, 5 runs in a row). Visitor only, no
 # operator step: needs the harness site/queue in ~/.glia-mobile-loop/env, not the operator Chrome.
 # VERIFIED live 2026-12-10 (5 runs in a row). Leaving the queue before an operator accepts
-# returns the marker to "idle" (APP-HOOKS.md), not "ended".
+# returns the marker to "idle" (platforms/ios/APP-HOOKS.md), not "ended".
 title: Visitor queues for a chat and leaves the queue
 status: verified
 

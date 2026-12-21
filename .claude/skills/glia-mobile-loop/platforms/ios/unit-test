@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Runs unit tests on the harness simulator and reports failing test names.
+#
+# Usage: unit-test <worktree> [--run <TICKET>] [--only <Target/Class[/testMethod]>]... [--scheme <name>]...
+#
+# Default schemes: GliaWidgetsTests (what CI runs) and TestingAppTests (test-app deeplinks).
+# --only narrows to one or more identifiers; the scheme is taken from the target name
+#   (GliaWidgetsTests/..., TestingAppTests/...). Quick specs filter reliably only at class level.
+# A filter that runs zero tests is a failure, never a pass.
+# Results: runs/<TICKET>/xcresult/unit-<scheme>-<time>.xcresult, log under runs/<TICKET>/logs/.
+# Exit: 0 all passed, 1 test failure / test build error / no tests ran, 2 usage,
+#       3 precondition, 4 infrastructure (simulator, test runner, package resolution).
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+wt="" run="" only=() schemes=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --run) run="${2:-}"; shift 2 || usage ;;
+    --only) [[ -n "${2:-}" ]] || usage; only+=("$2"); shift 2 ;;
+    --scheme) [[ -n "${2:-}" ]] || usage; schemes+=("$2"); shift 2 ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) [[ -z "$wt" ]] || usage; wt="$1"; shift ;;
+  esac
+done
+wt="$(resolve_widgets_worktree "$wt")" || exit $?
+setup_run "$wt" "$run"
+
+for o in "${only[@]+"${only[@]}"}"; do
+  target="${o%%/*}"
+  case "$target" in
+    GliaWidgetsTests|TestingAppTests) ;;
+    SnapshotTests) die 2 "snapshot tests are run by scripts/snapshots" ;;
+    *) die 2 "unknown test target in --only: $target (GliaWidgetsTests or TestingAppTests)" ;;
+  esac
+  [[ " ${schemes[*]+"${schemes[*]}"} " == *" $target "* ]] || schemes+=("$target")
+done
+[[ ${#schemes[@]} -gt 0 ]] || schemes=(GliaWidgetsTests TestingAppTests)
+
+udid="$(harness_sim_udid)" || exit $?
+mkdir -p "$RUN_DIR/xcresult"
+
+overall=0 total_all=0 failed_all=0
+start_all=$SECONDS
+for scheme in "${schemes[@]}"; do
+  stamp="$(now_stamp)"
+  log="$RUN_DIR/logs/unit-test-$scheme-$stamp.log"
+  bundle="$RUN_DIR/xcresult/unit-$scheme-$stamp.xcresult"
+  filters=()
+  for o in "${only[@]+"${only[@]}"}"; do
+    [[ "${o%%/*}" == "$scheme" ]] && filters+=("-only-testing:$o")
+  done
+
+  start=$SECONDS
+  xcodebuild test \
+    -workspace "$wt/GliaWidgets.xcworkspace" \
+    -scheme "$scheme" \
+    -configuration Debug \
+    -destination "$(sim_destination "$udid")" \
+    -derivedDataPath "$DERIVED_DATA" \
+    -resultBundlePath "$bundle" \
+    "${XCODEBUILD_COMMON_FLAGS[@]}" \
+    "${filters[@]+"${filters[@]}"}" \
+    > "$log" 2>&1
+  status=$?
+  elapsed=$((SECONDS - start))
+
+  summary=""
+  [[ -d "$bundle" ]] && summary="$(xcresult_summary "$bundle" 2>/dev/null || true)"
+  counts="$(printf '%s\n' "$summary" | awk '/^counts /{print $2, $3, $4, $5}')"
+
+  if [[ -z "$counts" ]]; then
+    kind="$(classify_failure "$log")"
+    say "$scheme: FAILED before tests ran (${elapsed}s, $kind)"
+    errors="$(first_errors "$log" 8)"
+    if [[ -n "$errors" ]]; then printf '%s\n' "$errors" | sed "s|$wt/||g"; else tail -n 15 "$log"; fi
+    say "log: $log"
+    if [[ "$kind" == "code" ]]; then [[ $overall -eq 0 ]] && overall=1; else overall=4; fi
+    continue
+  fi
+
+  read -r total passed failed skipped <<< "$counts"
+  total_all=$((total_all + total)); failed_all=$((failed_all + failed))
+  if [[ "$failed" -gt 0 ]]; then
+    say "$scheme: FAILED $failed of $total (${elapsed}s, $skipped skipped)"
+    printf '%s\n' "$summary" | sed -n 's/^fail /  /p' | head -n 15
+    n="$(printf '%s\n' "$summary" | grep -c '^fail ' || true)"
+    [[ "$n" -gt 15 ]] && echo "  ... and $((n - 15)) more"
+    say "result: $bundle"
+    [[ $overall -eq 0 ]] && overall=1
+  elif [[ "$total" -eq 0 || "$passed" -eq 0 ]]; then
+    say "$scheme: FAILED no tests ran (${elapsed}s) — check the --only identifier"
+    [[ $overall -eq 0 ]] && overall=1
+  elif [[ $status -ne 0 ]]; then
+    say "$scheme: FAILED xcodebuild exited $status although $passed of $total passed (${elapsed}s)"
+    first_errors "$log" 5 | sed "s|$wt/||g"
+    say "log: $log"
+    [[ $overall -eq 0 ]] && overall=1
+  else
+    say "$scheme: OK $passed passed, $skipped skipped (${elapsed}s)"
+  fi
+done
+
+if [[ $overall -eq 0 ]]; then
+  say "OK ($total_all tests, $((SECONDS - start_all))s)"
+else
+  say "FAILED ($failed_all failing of $total_all run, $((SECONDS - start_all))s)"
+fi
+exit $overall

@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# SwiftLint gate, matching what the repo enforces.
+#
+# Usage: lint <worktree> [--run <TICKET>] [--base <ref>]
+#
+# Judged on the lines the run changed (owner's decision, 2026-12-10): every .swift file changed
+# since the merge-base with --base (committed, staged, unstaged, untracked) is linted with
+# --strict, and a warning or error FAILS only when it is on a line the run added or changed
+# (every line of a new file). Violations elsewhere in those files are older than the run: they
+# are counted and logged, never failed. The whole module is linted too, for the log and the counts.
+# Two limits to know: a length rule (file_length, type_body_length, function_body_length) that
+# the run's additions tip over is reported on the declaration's line, so it is not counted; and
+# the repo's pre-commit hook rejects ANY SwiftLint output in a touched file, old or new.
+# --base defaults to BASE from the ticket's meta file, else origin/development.
+# SwiftLint binary: the version pinned by the project (SwiftLintPlugins artifact in the
+# worktree's derived data, present after `build`), else swiftlint on PATH.
+# Exit: 0 clean, 1 violations, 2 usage, 3 precondition (no swiftlint, bad base).
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+wt="" run="" base=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --run) run="${2:-}"; shift 2 || usage ;;
+    --base) base="${2:-}"; shift 2 || usage ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) [[ -z "$wt" ]] || usage; wt="$1"; shift ;;
+  esac
+done
+wt="$(resolve_widgets_worktree "$wt")" || exit $?
+setup_run "$wt" "$run"
+
+if [[ -z "$base" ]]; then
+  meta="$HARNESS_WORKTREES/$TICKET/meta"
+  [[ -f "$meta" ]] && base="$(sed -n 's/^BASE=//p' "$meta")"
+  base="${base:-origin/development}"
+fi
+merge_base="$(git -C "$wt" merge-base HEAD "$base" 2>/dev/null)" || die 3 "no merge-base between HEAD and $base"
+
+swiftlint="$DERIVED_DATA/SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint"
+if [[ ! -x "$swiftlint" ]]; then
+  swiftlint="$(command -v swiftlint || true)"
+  [[ -n "$swiftlint" ]] || die 3 "swiftlint not found (run build first, or brew install swiftlint)"
+fi
+version="$("$swiftlint" version 2>/dev/null)"
+
+log="$(new_log lint)"
+cd "$wt" || die 3 "cannot enter $wt"
+
+changed=()
+while IFS= read -r f; do
+  [[ "$f" == *.swift && -f "$f" ]] && changed+=("$f")
+done < <( { git diff --name-only --diff-filter=d "$merge_base"; git ls-files --others --exclude-standard; } | sort -u )
+
+changed_out=""
+changed_status=0
+if [[ ${#changed[@]} -gt 0 ]]; then
+  changed_out="$("$swiftlint" lint --strict --quiet --force-exclude --config .swiftlint.yml --reporter xcode -- "${changed[@]}" 2>>"$log")"
+  changed_status=$?
+fi
+
+# Keep only the violations that sit on lines this run added or changed.
+ranges="$(mktemp)"
+for f in "${changed[@]+"${changed[@]}"}"; do
+  if git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && git cat-file -e "$merge_base:$f" 2>/dev/null; then
+    git diff -U0 "$merge_base" -- "$f" | sed -nE "s|^@@ -[0-9,]+ \\+([0-9]+)(,([0-9]+))? @@.*|$f \\1 \\3|p" >> "$ranges"
+  else
+    printf '%s 1 999999\n' "$f" >> "$ranges"
+  fi
+done
+all_changed_out="$changed_out"
+changed_out="$(printf '%s\n' "$all_changed_out" | sed "s|^$wt/||" | awk -v ranges="$ranges" '
+  BEGIN { while ((getline line < ranges) > 0) { split(line, p, " "); n++; file[n] = p[1]; first[n] = p[2]; count[n] = (p[3] == "" ? 1 : p[3]) } }
+  { split($0, part, ":"); for (i = 1; i <= n; i++) if (part[1] == file[i] && part[2] + 0 >= first[i] && part[2] + 0 < first[i] + count[i]) { print; next } }')"
+rm -f "$ranges"
+older_violations="$(printf '%s\n' "$all_changed_out" | grep -cE ': (warning|error): ' || true)"
+changed_violations="$(printf '%s\n' "$changed_out" | grep -cE ': (warning|error): ' || true)"
+older_violations=$((older_violations - changed_violations))
+
+full_out="$("$swiftlint" lint --quiet --config .swiftlint.yml --reporter xcode 2>>"$log")"
+full_status=$?
+full_errors="$(printf '%s\n' "$full_out" | grep -cE ': error: ' || true)"
+full_warnings="$(printf '%s\n' "$full_out" | grep -cE ': warning: ' || true)"
+
+{
+  echo "swiftlint $version, base $base ($merge_base)"
+  echo "== changed files (${#changed[@]}), strict"; printf '%s\n' "${changed[@]+"${changed[@]}"}"
+  echo "-- on lines this run changed (these fail the gate):"; echo "$changed_out"
+  echo "-- everything in those files (older lines are not counted):"; echo "$all_changed_out"
+  echo "== full lint"; echo "$full_out"
+} >> "$log"
+
+if [[ $changed_violations -eq 0 ]]; then
+  say "OK (swiftlint $version; no violations on the changed lines of ${#changed[@]} file(s); not counted: $older_violations on older lines of those files; module: $full_errors errors, $full_warnings warnings)"
+  say "log: $log"
+  exit 0
+fi
+
+say "FAILED (swiftlint $version)"
+printf '%s\n' "$changed_out" | grep -E ': (warning|error): ' | awk '!seen[$0]++' \
+  | awk 'NR<=12{print} END{if(NR>12) printf "  ... and %d more in the log\n", NR-12}'
+say "changed lines: $changed_violations violation(s) (strict); not counted: $older_violations on older lines; module: $full_errors error(s), $full_warnings warning(s)"
+say "log: $log"
+exit 1

@@ -5,6 +5,7 @@
 
 status: running            # running | waiting-owner | done | stopped | aborted
 mode:                      # task | bug | regression
+platform:                  # ios | android (scripts/platform)
 core_mode:                 # local | released
 step: 1                    # 1–11, the step to do next (or the one waiting)
 attempt: 0                 # 0 before step 6, then 1–5
@@ -14,14 +15,14 @@ cost:                      # Total line of runs/MOB-XXXX/cost.md, refreshed at e
 
 ## Ticket
 kind:                      # task | bug
-scope:                     # widgets | core | both
+scope:                     # sdk | core | both
 slug:
 summary:
 
 ## Worktrees (from ~/.glia-mobile-loop/worktrees/MOB-XXXX/meta)
 branch:                    # MOB-XXXX-slug, same name in both repos
-widgets_worktree:
-widgets_base:              # e.g. origin/development
+sdk_worktree:
+sdk_base:              # SDK_BASE from scripts/repos
 core_worktree:
 core_base:
 core_mode:                 # local (core-local --status)
@@ -30,7 +31,7 @@ baseline_build:            # exit code + log path
 ## Criteria
 criteria_approved:         # ISO time; file runs/MOB-XXXX/criteria.approved.md
 unit_tests:                # criterion # -> Target/Class/testMethod
-#  3 -> GliaWidgetsTests/FooTests/testBar
+#  3 -> <test id, e.g. Target/FooTests/testBar>
 scenarios:                 # see runs/MOB-XXXX/scenario-map.md
 
 ## Bug reproduction (bugs only)
@@ -52,5 +53,5 @@ core_test_command:
 
 ## Result
 pr_core:
-pr_widgets:
+pr_sdk:
 manual_step_done:          # owner confirms screenshots were added (optional)

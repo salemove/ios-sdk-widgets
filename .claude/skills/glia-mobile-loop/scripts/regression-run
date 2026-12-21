@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+# Regression run: every scenario in scenarios/ against one already built worktree, one after another.
+#
+# Usage: regression-run <worktree> --name <build-name> [--ref <label>] [--only <scenario>[,<scenario>…]] [--no-drafts]
+#
+#   <worktree>    the build under test (flows/regression.md creates it detached and builds it first)
+#   --name        names the run folder: runs/regression/<date>-<build-name>/
+#   --ref         what to call the build in the report (default: the worktree's branch or commit)
+#   --only        run just these scenarios
+#   --no-drafts   skip scenarios marked `status: unverified`
+#
+# Changes no code and decides nothing itself: each scenario is one `scenario-run … --prepare --retry
+# --video-on-failure`, and its exit code is the result. Verified scenarios run first and make the
+# verdict; drafts run after them and never count against the build. Every failed try is already in
+# the failure log (scenario-run adds it). The offline self-test scenario is not part of a regression run.
+#
+# Output: runs/regression/<date>-<name>/report.md, and per scenario scenario/<name>/ as scenario-run writes it.
+# Exit: 0 PASS (every verified scenario passed first time)
+#       1 FAIL (a verified scenario failed, also on its retry)
+#       2 usage
+#       3 NOT RUN (environment not ready for a verified scenario: env file, operator, device, app not built;
+#         nothing was judged)
+#       4 INCOMPLETE (an infrastructure failure kept a verified scenario from giving a result)
+#       5 FLAKY (no failure, but a verified scenario passed only on its retry)
+
+import os
+import re
+import subprocess
+import sys
+import time
+
+SCRIPTS = os.path.dirname(os.path.realpath(__file__))
+SKILL = os.path.dirname(SCRIPTS)
+SCENARIOS = os.path.join(SKILL, "scenarios")
+PROG = "regression-run"
+
+RESULTS = {0: "PASS", 1: "FAIL", 3: "NOT RUN", 4: "INFRA", 5: "FLAKY", 6: "DRAFT FAILED"}
+
+
+def say(msg):
+    print("%s: %s" % (PROG, msg), flush=True)
+
+
+def fail(code, msg):
+    print("%s: error: %s" % (PROG, msg), file=sys.stderr)
+    return code
+
+
+def scenario_header(path):
+    status, title, mock = "?", "", False
+    with open(path) as f:
+        for line in f:
+            if line.startswith("status:"):
+                status = line.split(":", 1)[1].split("#")[0].strip()
+            elif line.startswith("title:"):
+                title = line.split(":", 1)[1].strip()
+            elif line.startswith("mock:"):
+                mock = True
+    return status, title, mock
+
+
+def run(args):
+    p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    return p.returncode, p.stdout
+
+
+def git(wt, *args):
+    code, out = run(["git", "-C", wt] + list(args))
+    return out.strip() if code == 0 else ""
+
+
+def cell(text):
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def run_scenario(name, wt, run_name):
+    started = time.time()
+    code, out = run([os.path.join(SCRIPTS, "scenario-run"), name, wt, "--run", run_name,
+                     "--prepare", "--retry", "--video-on-failure"])
+    lines = out.splitlines()
+    failures = [m for m in (re.match(r"scenario-run: attempt (\d+): (FAIL|INFRA|STOPPED) at step (\S+) `(.*?)`: (.*)$", l) for l in lines) if m]
+    ids = [os.path.basename(os.path.dirname(m.group(1))) for m in
+           (re.search(r"failure log: recorded (\S+)", l) for l in lines) if m]
+    not_run = next((l.split("NOT RUN: ", 1)[1] for l in lines if "NOT RUN: " in l), "")
+    step = ""
+    if failures:
+        last = failures[-1]
+        step = "#%s `%s`: %s" % (last.group(3), last.group(4), last.group(5))
+    elif not_run:
+        step = not_run
+    elif code not in (0, 5):
+        step = lines[-1] if lines else "no output"
+    return {"name": name, "code": code, "result": RESULTS.get(code, "ERROR (exit %d)" % code), "step": step, "ids": ids,
+            "seconds": time.time() - started, "first_failure": ("#%s `%s`: %s" % failures[0].group(3, 4, 5)) if failures else ""}
+
+
+def table(rows, run_dir):
+    lines = ["| Scenario | Result | Failing step | Failure log | Time | Evidence |", "|---|---|---|---|---|---|"]
+    for r in rows:
+        step = r["step"] or (("first try failed at " + r["first_failure"]) if r["code"] == 5 else "-")
+        lines.append("| %s | **%s** | %s | %s | %ds | [summary](scenario/%s/summary.md) |" % (
+            r["name"], r["result"], cell(step), ", ".join(r["ids"]) or "-", r["seconds"], r["name"]))
+    return lines
+
+
+def main(argv):
+    wt = name = ref = only = None
+    drafts = True
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--name", "--ref", "--only"):
+            if i + 1 >= len(argv):
+                return fail(2, "%s needs a value" % a)
+            if a == "--name":
+                name = argv[i + 1]
+            elif a == "--ref":
+                ref = argv[i + 1]
+            else:
+                only = [x for x in argv[i + 1].split(",") if x]
+            i += 2
+            continue
+        if a == "--no-drafts":
+            drafts = False
+        elif a in ("-h", "--help") or a.startswith("-") or wt:
+            with open(os.path.realpath(__file__)) as f:
+                print(f.read().split("\n")[3].lstrip("# "), file=sys.stderr)
+            return 2
+        else:
+            wt = a
+        i += 1
+    if not wt or not name:
+        return fail(2, "usage: regression-run <worktree> --name <build-name> [--ref <label>] [--only a,b] [--no-drafts]")
+    if not re.match(r"^[A-Za-z0-9._-]+$", name):
+        return fail(2, "--name may hold letters, digits, dot, underscore and dash only")
+    wt = os.path.realpath(wt)
+    if not os.path.isdir(wt):
+        return fail(3, "worktree not found: %s" % wt)
+
+    found = {}
+    for f in sorted(os.listdir(SCENARIOS)):
+        if f.endswith(".scenario"):
+            status, title, mock = scenario_header(os.path.join(SCENARIOS, f))
+            if not mock:
+                found[f[:-len(".scenario")]] = (status, title)
+    if only:
+        unknown = [n for n in only if n not in found]
+        if unknown:
+            return fail(2, "unknown scenario(s): %s" % ", ".join(unknown))
+        found = {n: found[n] for n in only}
+    verified = [n for n, (s, _) in found.items() if s == "verified"]
+    draft = [n for n, (s, _) in found.items() if s != "verified"] if drafts else []
+    if not verified and not draft:
+        return fail(2, "no scenario to run")
+
+    run_name = "regression/%s-%s" % (time.strftime("%Y-%m-%d"), name)
+    run_dir = os.path.join(SKILL, "runs", run_name)
+    os.makedirs(run_dir, exist_ok=True)
+    started = time.time()
+    commit = git(wt, "rev-parse", "--short", "HEAD") or "?"
+    dirty = bool(git(wt, "status", "--porcelain", "--untracked-files=no"))
+    ref = ref or git(wt, "symbolic-ref", "--short", "-q", "HEAD") or commit
+    say("%s @ %s%s: %d verified scenario(s), %d draft(s); run folder %s" % (
+        ref, commit, " (local changes)" if dirty else "", len(verified), len(draft), run_dir))
+
+    rows, environment = {"verified": [], "draft": []}, ""
+    for group, names in (("verified", verified), ("draft", draft)):
+        for n in names:
+            r = run_scenario(n, wt, run_name)
+            rows[group].append(r)
+            say("%-8s %-28s %s%s" % (group, n, r["result"], (" — " + r["step"][:140]) if r["step"] else ""))
+            if r["code"] == 3:
+                # The environment is not ready, so no later scenario of this group can run either. Among the
+                # verified ones that means nothing was judged; among drafts it only ends the drafts.
+                if group == "verified":
+                    environment = r["step"]
+                break
+        if environment:
+            break
+
+    codes = [r["code"] for r in rows["verified"]]
+    if environment:
+        verdict, code = "NOT RUN", 3
+    elif 1 in codes:
+        verdict, code = "FAIL", 1
+    elif any(c not in (0, 5) for c in codes):
+        verdict, code = "INCOMPLETE", 4
+    elif 5 in codes:
+        verdict, code = "FLAKY", 5
+    else:
+        verdict, code = "PASS", 0
+    not_reached = [n for n in verified if n not in [r["name"] for r in rows["verified"]]]
+
+    platform = run([os.path.join(SCRIPTS, "platform"), wt])[1].strip().splitlines()[-1:] or ["?"]
+    driver = os.path.join(SKILL, "platforms", platform[0], "driver")
+    info = {}
+    if os.access(driver, os.X_OK):
+        for args in (["build-info", wt], ["device"], ["info"]):
+            for line in run([driver] + args)[1].splitlines():
+                m = re.match(r"^([A-Z_]+)=(.*)$", line)
+                if m:
+                    info[m.group(1)] = m.group(2)
+    passed = sum(1 for c in codes if c == 0)
+    reason = {
+        "PASS": "every verified scenario passed on the first try",
+        "FAIL": "a verified scenario failed, also on its retry",
+        "FLAKY": "no verified scenario failed, but at least one passed only on its retry",
+        "INCOMPLETE": "an infrastructure failure kept a verified scenario from giving a result; this is not a verdict on the build",
+        "NOT RUN": "the environment was not ready (%s); nothing was judged" % (environment or "?"),
+    }[verdict]
+    lines = [
+        "# Regression: %s — %s" % (ref, verdict), "",
+        "**%s**: %s. Verified scenarios: %d of %d passed first time." % (verdict, reason, passed, len(verified)), "",
+        "| | |", "|---|---|",
+        "| Build | `%s` @ `%s`%s, Core %s |" % (ref, commit, " (with local changes)" if dirty else "", info.get("CORE", "?")),
+        "| Platform | %s, %s %s, %s |" % (platform[0], info.get("DEVICE_KIND", "device"), info.get("DEVICE_NAME", "?"), info.get("OS") or "?"),
+        "| Run | %s, %d min | " % (time.strftime("%Y-%m-%d %H:%M", time.localtime(started)), round((time.time() - started) / 60)),
+        "",
+        "The verdict counts verified scenarios only. Each scenario got one automatic retry; a pass on the retry is",
+        "FLAKY, never PASS. Failure log ids point into `failures/`; the decision on each entry is the owner's.", "",
+        "## Verified scenarios", "",
+    ]
+    lines += table(rows["verified"], run_dir) if rows["verified"] else ["None ran."]
+    if not_reached:
+        lines += ["", "Not reached: %s." % ", ".join(not_reached)]
+    lines += ["", "## Drafts (do not count)", "",
+              "A draft may itself be wrong, so its failure says nothing about the build until someone has looked.", ""]
+    lines += table(rows["draft"], run_dir) if rows["draft"] else ["None ran." if drafts else "Skipped (`--no-drafts`)."]
+    lines += ["", "Per scenario: `scenario/<name>/attempt-<n>/` holds `result.md`, screenshots, `logs/app.log` (the app's console,",
+              "redacted) and, for a failed attempt, `video.mp4`."]
+    report = os.path.join(run_dir, "report.md")
+    with open(report, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    say("%s (exit %d): %s" % (verdict, code, reason))
+    say("report: %s" % report)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boots the harness simulator and installs + launches a fresh GliaTestApp configured for the harness site.
 #
-# Usage: sim-prepare <worktree> [--run <TICKET>] [--app <path.app>] [--no-launch] [--show] [--no-fake-camera]
+# Usage: device-prepare <worktree> [--run <TICKET>] [--app <path.app>] [--no-launch] [--show] [--no-fake-camera]
 #
 # Simulator: "Harness iPhone 17" (iPhone 17, latest installed iOS), created when missing. The owner's
 # own simulators are never used.
@@ -12,13 +12,15 @@
 # The fake camera (fake-camera/HarnessFakeCamera.m) is injected into the app at every launch, so the
 # visitor's video has a generated picture; it does nothing until a video call starts. Nothing in the
 # app or the SDKs is changed. --no-fake-camera (or GLIA_HARNESS_FAKE_CAMERA=0) launches without it.
+# The app's console output goes to ~/.glia-mobile-loop/app-console.raw (raw, mode 600; scenario-run
+# redacts it into each attempt's logs/app.log). GLIA_HARNESS_APP_LOG=0 switches that off.
 # --show opens Simulator.app on this device. The UDID is printed and saved to
 # runs/<TICKET>/simulator-udid (and SIM_UDID in runs/<TICKET>/harness.env).
 # Exit: 0 app running, 1 missing variable / app died right after launch, 2 usage,
 #       3 app not built, 4 simulator failure (create, boot, install, launch).
 
 source "$(dirname "$0")/lib.sh"
-SKILL_DIR_FAKE_CAMERA="$(cd "$(dirname "$0")/../fake-camera" && pwd)"
+SKILL_DIR_FAKE_CAMERA="$HARNESS_IOS_DIR/fake-camera"
 
 usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
 
@@ -49,7 +51,7 @@ app="${app:-$(app_product_path)}"
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" 2>/dev/null)"
 [[ "$bundle_id" == "$TEST_APP_BUNDLE_ID" ]] || die 3 "$app is not $TEST_APP_BUNDLE_ID"
 
-log="$(new_log sim-prepare)"
+log="$(new_log device-prepare)"
 udid="$(harness_sim_udid)" || exit $?
 printf '%s\n' "$udid" > "$RUN_DIR/simulator-udid"
 record_run_value SIM_UDID "$udid"
@@ -108,6 +110,15 @@ if [[ "${GLIA_HARNESS_NET_LOG:-0}" == "1" ]]; then
 fi
 
 [[ -n "$inject" ]] && export SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$inject"
+# App console capture: the app sends its standard output (Core debug logs, its own prints) to this
+# file. It is raw and may hold tokens: scenario-run copies a redacted version into each attempt's
+# logs/app.log and empties the file. GLIA_HARNESS_APP_LOG=0 launches without it.
+if [[ "${GLIA_HARNESS_APP_LOG:-1}" != "0" ]]; then
+  app_console="$HARNESS_HOME/app-console.raw"
+  ( umask 077; : > "$app_console" )
+  chmod 600 "$app_console"
+  export SIMCTL_CHILD_GLIA_HARNESS_CORE_LOG_FILE="$app_console"
+fi
 launch_out="$(SIMCTL_CHILD_CONFIGURATION_URL="$config_url" SIMCTL_CHILD_SET_ANIMATION_ENABLED=false \
   xcrun simctl launch --terminate-running-process "$udid" "$TEST_APP_BUNDLE_ID" 2>&1)"
 unset config_url

@@ -15,9 +15,9 @@ folder (never a home directory). No env values, tokens, site or queue ids.
 [**Harness verdict: FLAKY** — `<scenario>` passed only on retry (first try failed at step <s>: `<step>`). Not a clean pass.]
 [Unit-test gate FLAKY: `<Target/Class/test>` failed in the full run and passed when rerun.]
 
-Simulator iPhone 17, iOS <version> · beta, dedicated harness site · core: [released <version>] [local ios-sdk `<branch>` @ `<sha>`]
+<device name and OS, from the scenario result> · beta, dedicated harness site · core: [released <version>] [local <CORE_REPO> `<branch>` @ `<sha>`]
 [Depends on: <core PR URL> — merge core first.]
-[Widgets counterpart: <widgets PR URL>]
+[SDK counterpart: <SDK PR URL>]
 [Bug reproduced on the unfixed code: `<scenario>` failed at step <s> (`<step>`); it passes after the fix.]
 [Not reproduced on simulator; verified by unit test and code analysis.]
 
@@ -31,7 +31,7 @@ Simulator iPhone 17, iOS <version> · beta, dedicated harness site · core: [rel
 |---|-----|-------------|--------|----------|
 | 1 | sim | `chat-basic` step 6 | PASS | `06-visitor-…png`, verifier: confirmed |
 | 2 | sim | `<scenario>` step <s> | FLAKY | verifier: not visible in screenshots (assertion only) |
-| 3 | unit | `GliaWidgetsTests/FooTests/testBar` | PASS | |
+| 3 | unit | `<test id>` | PASS | |
 | 4 | manual | not verified by the harness | — | needs a person |
 
 #### Scenario results
@@ -42,11 +42,11 @@ Simulator iPhone 17, iOS <version> · beta, dedicated harness site · core: [rel
 
 | Gate | Result | Detail |
 |------|--------|--------|
-| Build (GliaTestApp[, local core]) | PASS | |
-| Unit tests (GliaWidgetsTests, TestingAppTests[, GliaTestAppTests]) | PASS | <passed>/<total> |
+| Build (test app[, local core]) | PASS | |
+| Unit tests (<the targets that ran>) | PASS | <passed>/<total> |
 | [Core unit tests] | PASS | `<exact command>` |
-| Lint (changed files strict + GliaWidgets module) | PASS | |
-| Snapshot tests (report only, not blocking) | <passed>/<total> | [failing: … · references need updating in ios-widgets-snapshots (owner)] [not run: <reason>] |
+| Lint (changed lines) | PASS | |
+| Snapshot tests (report only, not blocking) | <passed>/<total> | [failing: … · references need updating in <SNAPSHOTS_REPO> (owner)] [not run: <reason>] |
 | [Pre-existing failure accepted by owner] | — | `<test>`: fails on the base commit too |
 
 #### Not covered

@@ -18,8 +18,8 @@ Status: nothing committed, nothing pushed. Worktrees and branch left in place.
 | 5 | | | | |
 
 ## Where it stands
-- Branch: `MOB-XXXX-<slug>` (widgets[, core])
-- Worktrees: `~/.glia-mobile-loop/worktrees/MOB-XXXX/ios-sdk-widgets`[, `…/ios-sdk`]
+- Branch: `MOB-XXXX-<slug>` (<SDK_REPO>[, <CORE_REPO>])
+- Worktrees: `<SDK_WORKTREE>`[, `<CORE_WORKTREE>`] (from `scripts/repos MOB-XXXX`)
 - Approved criteria: runs/MOB-XXXX/criteria.approved.md
 - Closest attempt: <n> — <which criteria passed, which did not>
 - Bug reproduction: <reproduced / not reproduced / n/a>

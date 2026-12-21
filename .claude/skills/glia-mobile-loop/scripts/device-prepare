@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Platform command: runs platforms/<platform>/device-prepare for the repo it is given (scripts/platform-exec).
+# Arguments, output and exit codes: the header of platforms/<platform>/device-prepare. On iOS:
+# Usage: device-prepare <worktree> [--run <TICKET>] [--app <path.app>] [--no-launch] [--show] [--no-fake-camera]
+exec "$(dirname "$0")/platform-exec" "$(basename "$0")" "$@"

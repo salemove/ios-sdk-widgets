@@ -1,27 +1,30 @@
 #!/usr/bin/env python3
-# Runs a platform-neutral scenario: visitor on the iOS simulator, operator in GliaHub.
+# Runs a platform-neutral scenario: visitor on the platform's device, operator in GliaHub.
 #
 # Usage: scenario-run <scenario-name-or-path> <worktree> [--run <TICKET>] [--retry] [--video-on-failure] [--prepare] [--app <.app>] [--offline] [--no-operator-screenshots]
 #        scenario-run --dry-run <scenario-name-or-path|all>...
+#        scenario-run --app-log [lines]   the app's console output since the last attempt ended, redacted (default 200 lines)
 #
-# Scenario format and vocabulary: scenarios/README.md. Visitor deeplinks go through
-# `xcrun simctl openurl`; visitor segments and expectations run as XCUITest (uitests/), consecutive
-# ones batched into one `xcodebuild test-without-building`; operator steps call operator/operator.
+# Scenario format and vocabulary: scenarios/README.md. Nothing here knows a platform: the platform of
+# the worktree is detected (scripts/platform) and every device action goes through its driver,
+# platforms/<platform>/driver (contract: platforms/README.md). Visitor deeplinks are opened by the
+# driver; visitor segments and expectations run in the platform's UI test runner, consecutive ones
+# batched into one invocation; operator steps call operator/operator.
 #
 #   --run T              run dir runs/T/ (default: ticket of a harness worktree, else _adhoc)
 #   --retry              one automatic retry after a failure (exit 1 or 4); a pass on retry is FLAKY (5)
 #   --video-on-failure   record the simulator; keep the video only when the attempt fails
-#   --prepare            run scripts/sim-prepare first (fresh install + launch); before a retry too
+#   --prepare            run scripts/device-prepare first (fresh install + launch); before a retry too
 #   --app <.app>         GliaTestApp to install with --prepare (default: the worktree's build)
-#   --offline            harness self-test: fake site for sim-prepare, mock hub + throwaway Chrome
+#   --offline            harness self-test: fake site for device-prepare, mock hub + throwaway Chrome
 #                        for the operator (operator/test/), `mock:` steps allowed. Never touches
 #                        ~/.glia-mobile-loop/env or the owner's Chrome.
 #   --no-operator-screenshots   skip the hub screenshot after each passing operator step
-#   --dry-run            parse, validate and list the resolved steps (iOS mapping); runs nothing
+#   --dry-run            parse, validate and list the resolved steps; runs nothing
 #
 # Output: runs/<T>/scenario/<name>/summary.md and attempt-<n>/{result.md,screenshots/,logs/,operator/,video.mp4}
 # Exit: 0 pass, 1 scenario failed, 2 usage / invalid scenario, 3 precondition missing (env, operator
-#       not ready, simulator or app not prepared), 4 infrastructure (xcodebuild, simulator, CDP, selector),
+#       not ready, device or app not prepared, platform not set up), 4 infrastructure (build tool, device, CDP, selector),
 #       5 flaky (failed, then passed on the retry), 6 a DRAFT scenario (status: unverified) failed: the
 #       scenario itself may be wrong, so this is not a verdict on the code.
 # Every failed try of a live run is recorded in failures/ (scripts/failure-log); every live run of a
@@ -46,17 +49,15 @@ import urllib.request
 SCRIPTS_DIR = os.path.dirname(os.path.realpath(__file__))
 SKILL_DIR = os.path.dirname(SCRIPTS_DIR)
 SCENARIOS_DIR = os.path.join(SKILL_DIR, "scenarios")
-UITESTS_DIR = os.path.join(SKILL_DIR, "uitests")
+PLATFORMS_DIR = os.path.join(SKILL_DIR, "platforms")
 OPERATOR_DIR = os.path.join(SKILL_DIR, "operator")
 OPERATOR_BIN = os.path.join(OPERATOR_DIR, "operator")
 HARNESS_HOME = os.environ.get("GLIA_HARNESS_HOME") or os.path.expanduser("~/.glia-mobile-loop")
-UITESTS_DD = os.path.join(HARNESS_HOME, "dd", "uitests")
-SIM_NAME = "Harness iPhone 17"  # latest installed iOS; created by scripts/lib.sh
-BUNDLE_ID = "com.glia.GliaTestApp"
-URL_SCHEME = "gliatestapp"
+PLATFORM = None  # set by main(): the platform of the worktree (scripts/platform), see class Platform
 SCENARIO_EXT = ".scenario"
 CHROME_BIN = os.environ.get("CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 INJECTED = "__selftest_injected_failure__"
+APP_CONSOLE_RAW = os.path.join(HARNESS_HOME, "app-console.raw")  # written by the app, see device-prepare
 
 EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_PRECONDITION, EXIT_INFRA, EXIT_FLAKY, EXIT_DRAFT_FAIL = 0, 1, 2, 3, 4, 5, 6
 PROG = "scenario-run"
@@ -84,11 +85,31 @@ DEFAULT_TIMEOUTS = {
 }
 VISITOR_TIMEOUT = 15
 ALERT_BUTTONS = ("positive", "negative", "close")
-SCREENS = ("main", "chat", "call", "survey", "secure_messaging", "settings", "bubble")
+SCREENS = ("main", "chat", "call", "survey", "secure_messaging", "secure_message_sent", "secure_transcript",
+           "settings", "bubble")
 STATES = ("unconfigured", "idle", "queued", "engaged_chat", "engaged_audio", "engaged_video",
           "secure_messaging", "ended", "engaged_unknown")
 OPERATOR_COMMANDS = ("check", "accept", "send", "expect-message", "end", "expect-engagement-ended",
-                     "set-available", "set-unavailable", "reconnect")
+                     "set-available", "set-unavailable", "reconnect", "expect-visitor-audio")
+# `operator: expect-visitor-audio silent` plays silence instead (test-only: the step must then fail).
+SILENCE_FILE = os.path.join(HARNESS_HOME, "silence.wav")
+TONE_FILE = os.path.join(HARNESS_HOME, "tone.wav")  # played on the Mac's speakers by expect-visitor-audio
+
+
+def ensure_tone():
+    """Three seconds of a 1 kHz tone and three of silence, made once."""
+    import math
+    import struct
+    import wave
+    for path, amplitude in ((TONE_FILE, 20000), (SILENCE_FILE, 0)):
+        if os.path.isfile(path):
+            continue
+        with wave.open(path, "w") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(b"".join(struct.pack("<h", int(amplitude * math.sin(2 * math.pi * 1000 * i / 44100)))
+                                   for i in range(44100 * 3)))
 
 
 class Step(object):
@@ -99,7 +120,7 @@ class Step(object):
         self.line = line        # line number in the file
         self.kind = None        # deeplink | segment | operator | mock
         self.deeplink = None    # path+query after gliatestapp://, or "@auth" (JWT)
-        self.segment = None     # dict for the XCUITest step
+        self.segment = None     # dict for the platform's visitor driver
         self.op_args = None     # operator CLI arguments
         self.mock = None        # JSON for operator/test/control.mjs
         self.timeout = None
@@ -112,10 +133,10 @@ class Step(object):
     def describe(self):
         if self.kind == "deeplink":
             target = "auth/authenticate?token=<JWT from scripts/jwt>" if self.deeplink == "@auth" else self.deeplink
-            return "simctl openurl %s://%s" % (URL_SCHEME, target)
+            return "deeplink %s://%s" % (PLATFORM.url_scheme, target)
         if self.kind == "segment":
             params = {k: v for k, v in self.segment.items() if k != "op"}
-            return "XCUITest %s %s" % (self.segment["op"], json.dumps(params, ensure_ascii=False) if params else "")
+            return "%s %s %s" % (PLATFORM.visitor_driver, self.segment["op"], json.dumps(params, ensure_ascii=False) if params else "")
         if self.kind == "operator":
             return "operator/operator " + " ".join(shlex.quote(a) for a in self.op_args)
         return "mock hub control " + json.dumps(self.mock)
@@ -213,6 +234,14 @@ def parse_visitor(step, t):
         step.kind, step.segment = "segment", seg("sendChatMessage", text=t[1])
     elif len(t) == 4 and t[:3] == ["send", "secure", "message"]:
         step.kind, step.segment = "segment", seg("sendSecureMessage", text=t[3])
+    elif w == "start secure_messaging from ui":
+        # The test app's own button. Unlike the deeplink it runs inside the visitor driver, so
+        # the next step follows within a second or two (the deeplink costs a driver start, ~4 s).
+        step.kind, step.segment = "segment", seg("tapElement", name="main_secure_messaging_button")
+    elif w == "tap check messages":
+        step.kind, step.segment = "segment", seg("tapCheckMessages")
+    elif len(t) == 2 and t[0] == "wait" and re.match(r"^\d+s$", t[1]):
+        step.kind, step.segment = "segment", seg("wait", timeout=int(t[1][:-1]))
     elif w == "end engagement from ui":
         step.kind, step.segment = "segment", seg("endEngagementUI")
     elif w == "close engagement screen":
@@ -249,6 +278,8 @@ def parse_expect(step, t):
         step.segment = seg("expectNoError")
     elif len(t) == 4 and t[:2] == ["message", "from"] and t[2] in ("visitor", "operator"):
         step.segment = seg("expectMessage", role=t[2], text=t[3])
+    elif len(t) == 4 and t[:3] == ["text", "on", "screen"]:
+        step.segment = seg("expectTextOnScreen", text=t[3])
     elif len(t) == 2 and t[0] == "screen":
         if t[1] not in SCREENS:
             raise ValueError("unknown screen %s (known: %s)" % (t[1], ", ".join(SCREENS)))
@@ -286,6 +317,10 @@ def parse_operator(step, t):
         if len(rest) > 1 or (rest and rest[0] not in ("chat", "audio", "video")):
             raise ValueError("accept takes an optional media: chat | audio | video")
         rest = ["--media", rest[0]] if rest else []
+    elif cmd == "expect-visitor-audio":
+        if rest not in ([], ["silent"]):
+            raise ValueError("expect-visitor-audio takes no arguments (test-only: silent)")
+        rest = ["--tone", SILENCE_FILE if rest else TONE_FILE]
     elif rest:
         raise ValueError("%s takes no arguments" % cmd)
     step.kind, step.op_args = "operator", [cmd] + rest
@@ -356,7 +391,7 @@ def parse_scenario(path):
             errors.append("line %d: unknown %s step: %s (see scenarios/README.md)" % (lineno, key, rest))
             continue
         if step.kind == "segment":
-            step.segment["timeout"] = timeout or DEFAULT_TIMEOUTS.get(step.segment["op"], VISITOR_TIMEOUT)
+            step.segment["timeout"] = timeout or step.segment.get("timeout") or DEFAULT_TIMEOUTS.get(step.segment["op"], VISITOR_TIMEOUT)
             if optional:
                 step.segment["optional"] = True
         elif optional:
@@ -390,6 +425,22 @@ def run_cmd(args, log=None, env=None, timeout=None, redact=None):
         with open(log, "a") as f:
             f.write("$ %s\n%s\n[exit %d, %.1fs]\n\n" % (shown, out.rstrip(), code, time.time() - started))
     return code, out
+
+
+REDACTIONS = [
+    (re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), "<jwt>"),
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>"),
+    (re.compile(r"""(?i)((?:token|secret|password|authorization|api[_-]?key|credential)[A-Za-z0-9_]*\\?["']?\s*[=:]\s*)"""
+                r"""(?![)\]:\s])(\\?"[^"]*"|'[^']*'|[^\s,;}\])]+)"""), r"\1<redacted>"),
+    (re.compile(r"\b[0-9a-fA-F]{40,}\b"), "<hex>"),
+]
+
+
+def redact_console(text):
+    """Masks tokens and other credentials in the app's console output."""
+    for pattern, repl in REDACTIONS:
+        text = pattern.sub(repl, text)
+    return text
 
 
 def slug(text, limit=40):
@@ -437,23 +488,45 @@ def ticket_from_worktree(wt):
     return None
 
 
-def harness_sim():
-    code, out = run_cmd(["xcrun", "simctl", "list", "devices", "-j"])
-    if code != 0:
-        raise Stop(EXIT_INFRA, "xcrun simctl list failed")
-    for devices in json.loads(out).get("devices", {}).values():
-        for d in devices:
-            if d.get("name") == SIM_NAME and d.get("isAvailable", True):
-                return d["udid"], d.get("state")
-    return None, None
+def key_values(text):
+    """Parses the KEY=VALUE lines a platform driver prints."""
+    found = {}
+    for line in text.splitlines():
+        m = re.match(r"^([A-Z_]+)=(.*)$", line)
+        if m:
+            found[m.group(1)] = m.group(2)
+    return found
 
 
-def app_pid(udid):
-    code, out = run_cmd(["xcrun", "simctl", "spawn", udid, "launchctl", "list"])
-    for line in out.splitlines():
-        if "UIKitApplication:%s" % BUNDLE_ID in line:
-            return line.split("\t")[0]
-    return None
+class Platform(object):
+    """The platform a worktree belongs to and its driver (platforms/<name>/driver, contract in platforms/README.md)."""
+
+    def __init__(self, directory=None):
+        code, out = run_cmd([os.path.join(SCRIPTS_DIR, "platform")] + ([directory] if directory else []))
+        if code != 0:
+            raise Stop(EXIT_PRECONDITION, (out.strip().splitlines() or ["platform not recognised"])[-1].replace("platform: error: ", ""))
+        self.name = out.strip().splitlines()[-1]
+        self.driver = os.path.join(PLATFORMS_DIR, self.name, "driver")
+        if not os.access(self.driver, os.X_OK):
+            raise Stop(EXIT_PRECONDITION, "platform %s has no driver (expected %s)" % (self.name, self.driver))
+        code, out = self.call(["info"])
+        info = key_values(out)
+        if code != 0 or not info.get("URL_SCHEME"):
+            raise Stop(EXIT_INFRA, "platform %s: driver info failed" % self.name)
+        self.url_scheme = info["URL_SCHEME"]
+        self.device_kind = info.get("DEVICE_KIND", "device")
+        self.device_name = info.get("DEVICE_NAME", "?")
+        self.visitor_driver = info.get("VISITOR_DRIVER", "visitor driver")
+        self.app_name = info.get("APP_NAME", "the test app")
+
+    def call(self, args, log=None, env=None, timeout=None, redact=None):
+        return run_cmd([self.driver] + args, log=log, env=env, timeout=timeout, redact=redact)
+
+    def device(self):
+        code, out = self.call(["device"])
+        if code != 0:
+            raise Stop(EXIT_INFRA, "platform %s: device query failed" % self.name)
+        return key_values(out)
 
 
 # ---------------------------------------------------------------------------
@@ -532,17 +605,19 @@ class Runner(object):
         self.wt = wt
         self.opts = opts
         ticket = opts["run"] or ticket_from_worktree(wt) or "_adhoc"
-        if not re.match(r"^[A-Za-z0-9._-]+$", ticket):
+        if not re.match(r"^(regression/)?[A-Za-z0-9._-]+$", ticket):
             raise Stop(EXIT_USAGE, "invalid --run value")
         self.ticket = ticket
         self.run_dir = os.path.join(SKILL_DIR, "runs", ticket)
         self.out_dir = os.path.join(self.run_dir, "scenario", scenario.name)
         self.udid = None
-        self.xctestrun = None
+        self.device = {}
+        self.visitor_runner = None
         self.offline = None
         self.op_env = dict(os.environ)
-        self.run_token = "%s-%s" % (ticket, time.strftime("%H%M%S"))
+        self.run_token = "%s-%s" % (ticket.replace("/", "-"), time.strftime("%H%M%S"))
         self.inject = self.parse_inject()
+        self.app_log_marks = []
 
     # -- preconditions -----------------------------------------------------
 
@@ -591,35 +666,23 @@ class Runner(object):
                 raise Stop(EXIT_INFRA if code == 1 else EXIT_PRECONDITION,
                            "operator not ready: %s (exit %d)" % (state.group(1) if state else first, code))
             notes.append("operator ready")
-        self.build_uitests(log)
-        self.prepare_simulator(log)
-        notes.append("simulator %s, app pid %s" % (self.udid, app_pid(self.udid)))
+        self.build_visitor_runner(log)
+        self.prepare_device(log)
+        notes.append("%s %s, app pid %s" % (PLATFORM.device_kind, self.udid, self.device.get("APP_PID")))
         return notes
 
-    def build_uitests(self, log):
-        products = os.path.join(UITESTS_DD, "Build", "Products")
-        sources = [os.path.join(dp, f) for dp, _, fs in os.walk(UITESTS_DIR) for f in fs
-                   if f.endswith((".swift", ".pbxproj", ".xcscheme"))]
-        newest_source = max(os.path.getmtime(f) for f in sources)
-        runs = sorted((os.path.join(products, f) for f in os.listdir(products) if f.endswith(".xctestrun")),
-                      key=os.path.getmtime) if os.path.isdir(products) else []
-        if runs and os.path.getmtime(runs[-1]) >= newest_source:
-            self.xctestrun = runs[-1]
-            return
-        build_log = os.path.join(self.run_dir, "logs", "uitests-build-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
-        os.makedirs(os.path.dirname(build_log), exist_ok=True)
-        code, _ = run_cmd(["xcodebuild", "build-for-testing", "-project", os.path.join(UITESTS_DIR, "HarnessUITests.xcodeproj"),
-                           "-scheme", "HarnessUITests", "-destination", "generic/platform=iOS Simulator",
-                           "-derivedDataPath", UITESTS_DD, "-scmProvider", "system"], log=build_log, timeout=900)
-        runs = sorted((os.path.join(products, f) for f in os.listdir(products) if f.endswith(".xctestrun")),
-                      key=os.path.getmtime) if os.path.isdir(products) else []
-        if code != 0 or not runs:
-            raise Stop(EXIT_INFRA, "uitests build-for-testing failed (log: %s)" % build_log)
-        self.xctestrun = runs[-1]
+    def build_visitor_runner(self, log):
+        logs = os.path.join(self.run_dir, "logs")
+        os.makedirs(logs, exist_ok=True)
+        code, out = PLATFORM.call(["build-visitor-runner", "--log-dir", logs], log=log, timeout=960)
+        found = key_values(out)
+        if code != 0 or not found.get("RUNNER"):
+            raise Stop(EXIT_INFRA, "%s runner build failed (log: %s)" % (PLATFORM.visitor_driver, found.get("LOG", log)))
+        self.visitor_runner = found["RUNNER"]
 
-    def prepare_simulator(self, log):
+    def prepare_device(self, log):
         if self.opts["prepare"]:
-            args = [os.path.join(SCRIPTS_DIR, "sim-prepare"), self.wt, "--run", self.ticket]
+            args = [os.path.join(SCRIPTS_DIR, "device-prepare"), self.wt, "--run", self.ticket]
             if self.opts["app"]:
                 args += ["--app", self.opts["app"]]
             env = dict(os.environ)
@@ -628,19 +691,54 @@ class Runner(object):
             code, out = run_cmd(args, log=log, env=env, timeout=600)
             if code != 0:
                 raise Stop(EXIT_INFRA if code == 4 else EXIT_PRECONDITION,
-                           "sim-prepare failed (exit %d): %s" % (code, out.strip().splitlines()[-1] if out.strip() else ""))
-        udid, state = harness_sim()
-        if not udid:
-            raise Stop(EXIT_PRECONDITION, "simulator '%s' not found: run scripts/sim-prepare or pass --prepare" % SIM_NAME)
-        if state != "Booted":
-            raise Stop(EXIT_PRECONDITION, "simulator '%s' is %s: run scripts/sim-prepare or pass --prepare" % (SIM_NAME, state))
-        if not app_pid(udid):
-            raise Stop(EXIT_PRECONDITION, "GliaTestApp is not running on '%s': run scripts/sim-prepare or pass --prepare" % SIM_NAME)
-        self.udid = udid
+                           "device-prepare failed (exit %d): %s" % (code, out.strip().splitlines()[-1] if out.strip() else ""))
+        dev = PLATFORM.device()
+        where = "%s '%s'" % (PLATFORM.device_kind, PLATFORM.device_name)
+        if not dev.get("ID"):
+            raise Stop(EXIT_PRECONDITION, "%s not found: run scripts/device-prepare or pass --prepare" % where)
+        if dev.get("STATE") != "ready":
+            raise Stop(EXIT_PRECONDITION, "%s is %s: run scripts/device-prepare or pass --prepare" % (where, dev.get("STATE")))
+        if not dev.get("APP_PID"):
+            raise Stop(EXIT_PRECONDITION, "%s is not running on %s: run scripts/device-prepare or pass --prepare" % (PLATFORM.app_name, where))
+        self.udid = dev["ID"]
+        self.device = dev
 
     # -- side effects ------------------------------------------------------
 
+    def mark_app_log(self, text):
+        """Notes where the app's console output stood when a harness action started."""
+        try:
+            self.app_log_marks.append((os.path.getsize(APP_CONSOLE_RAW), time.strftime("%H:%M:%S"), text))
+        except OSError:
+            pass
+
+    def collect_app_log(self, att):
+        """Copies the app's console output of this attempt, redacted, to logs/app.log and empties the raw file."""
+        marks, self.app_log_marks = self.app_log_marks, []
+        try:
+            with open(APP_CONSOLE_RAW, "rb") as f:
+                raw = f.read()
+            os.truncate(APP_CONSOLE_RAW, 0)
+        except OSError:
+            return
+        if not raw:
+            return
+        out, pos = [], 0
+        for offset, clock, text in marks:
+            offset = min(max(offset, pos), len(raw))
+            if 0 < offset < len(raw) and raw[offset - 1:offset] != b"\n":
+                nl = raw.find(b"\n", offset)
+                offset = len(raw) if nl < 0 else nl + 1
+            out.append(redact_console(raw[pos:offset].decode("utf-8", "replace")))
+            out.append("=== %s harness: %s ===\n" % (clock, text))
+            pos = offset
+        out.append(redact_console(raw[pos:].decode("utf-8", "replace")))
+        att["app_log"] = os.path.join(att["logs"], "app.log")
+        with open(att["app_log"], "w") as f:
+            f.write("".join(out))
+
     def operator(self, args, log, run_dir=None):
+        self.mark_app_log("operator " + " ".join(a for a in args if a != "--timeout")[:120])
         cmd = [OPERATOR_BIN] + args + ["--run-dir", run_dir or self.out_dir]
         timeout = 120
         if "--timeout" in args:
@@ -648,6 +746,7 @@ class Runner(object):
         return run_cmd(cmd, log=log, env=self.op_env, timeout=timeout)
 
     def openurl(self, path, log):
+        self.mark_app_log("deeplink " + ("auth/authenticate" if path == "@auth" else path))
         if path == "@auth":
             code, out = run_cmd([os.path.join(SCRIPTS_DIR, "jwt")], log=log)
             token_path = out.strip().splitlines()[-1] if out.strip() else ""
@@ -658,27 +757,29 @@ class Runner(object):
                     token = f.read().strip()
             finally:
                 shutil.rmtree(os.path.dirname(token_path), ignore_errors=True)
-            url = "%s://auth/authenticate?token=%s" % (URL_SCHEME, urllib.parse.quote(token, safe=""))
-            code, out = run_cmd(["xcrun", "simctl", "openurl", self.udid, url], log=log,
-                                redact="xcrun simctl openurl %s %s://auth/authenticate?token=<redacted>" % (self.udid, URL_SCHEME))
+            url = "%s://auth/authenticate?token=%s" % (PLATFORM.url_scheme, urllib.parse.quote(token, safe=""))
+            code, out = PLATFORM.call(["open-url", self.udid, url], log=log,
+                                      redact="driver open-url %s %s://auth/authenticate?token=<redacted>" % (self.udid, PLATFORM.url_scheme))
             del token, url
         else:
-            code, out = run_cmd(["xcrun", "simctl", "openurl", self.udid, "%s://%s" % (URL_SCHEME, path)], log=log)
+            code, out = PLATFORM.call(["open-url", self.udid, "%s://%s" % (PLATFORM.url_scheme, path)], log=log)
         if code != 0:
-            return EXIT_INFRA, "simctl openurl failed: %s" % out.strip().splitlines()[-1:]
+            return EXIT_INFRA, key_values(out).get("REASON") or "open-url failed (exit %d)" % code
         return EXIT_PASS, ""
 
     def sim_screenshot(self, path, log):
-        run_cmd(["xcrun", "simctl", "io", self.udid, "screenshot", path], log=log, timeout=30)
+        PLATFORM.call(["screenshot", self.udid, path], log=log, timeout=60)
         return path if os.path.isfile(path) else ""
 
     def run_batch(self, batch, att, log):
-        """Runs XCUITest steps in one xcodebuild invocation. Returns (code, per-step results, overhead)."""
+        """Runs visitor steps in one invocation of the platform's visitor driver. Returns (code, per-step results, overhead, log)."""
         att["batches"] += 1
         n = att["batches"]
+        steps_file = os.path.join(att["logs"], "batch-%02d-steps.json" % n)
         result_file = os.path.join(att["logs"], "batch-%02d.json" % n)
-        bundle = os.path.join(att["logs"], "batch-%02d.xcresult" % n)
-        xlog = os.path.join(att["logs"], "batch-%02d-xcodebuild.log" % n)
+        artifacts = os.path.join(att["logs"], "batch-%02d-artifacts" % n)
+        xlog = os.path.join(att["logs"], "batch-%02d-driver.log" % n)
+        self.mark_app_log("visitor steps " + "; ".join("#%s %s" % (i["num"], i["label"]) for i in batch)[:300])
         payload = []
         for item in batch:
             d = dict(item["segment"])
@@ -686,17 +787,13 @@ class Runner(object):
             if item.get("screenshot"):
                 d["screenshot"] = item["screenshot"]
             payload.append(d)
-        env = dict(os.environ)
-        env.update({"TEST_RUNNER_HARNESS_STEPS": json.dumps(payload),
-                    "TEST_RUNNER_HARNESS_RESULT_FILE": result_file,
-                    "TEST_RUNNER_HARNESS_DEFAULT_TIMEOUT": str(VISITOR_TIMEOUT)})
+        with open(steps_file, "w") as f:
+            json.dump(payload, f)
         budget = sum(float(d.get("timeout", VISITOR_TIMEOUT)) for d in payload) + 180
         started = time.time()
-        code, out = run_cmd(["xcodebuild", "test-without-building", "-xctestrun", self.xctestrun,
-                             "-destination", "platform=iOS Simulator,id=%s" % self.udid,
-                             "-only-testing:HarnessUITests/Segments/testRunSteps",
-                             "-parallel-testing-enabled", "NO", "-resultBundlePath", bundle],
-                            log=xlog, env=env, timeout=budget)
+        code, out = PLATFORM.call(["run-visitor-steps", self.udid, "--runner", self.visitor_runner, "--steps", steps_file,
+                                   "--results", result_file, "--log", xlog, "--artifacts", artifacts,
+                                   "--default-timeout", str(VISITOR_TIMEOUT), "--timeout", str(budget)], timeout=budget + 60)
         wall = time.time() - started
         results = []
         if os.path.isfile(result_file):
@@ -705,21 +802,20 @@ class Runner(object):
         overhead = wall - sum(r.get("seconds", 0) for r in results)
         att["overheads"].append(overhead)
         with open(log, "a") as f:
-            f.write("batch %d: xcodebuild exit %d, %.1fs wall, %.1fs overhead, log %s\n\n" % (n, code, wall, overhead, xlog))
+            f.write("batch %d: %s exit %d, %.1fs wall, %.1fs overhead, log %s\n\n" % (n, PLATFORM.visitor_driver, code, wall, overhead, xlog))
         failed = [r for r in results if r.get("status") != "pass"]
         if failed:
-            # The step results + xcodebuild log say what failed; a failure xcresult is ~60 MB.
-            shutil.rmtree(bundle, ignore_errors=True)
+            # The step results + driver log say what failed; the driver's own artifacts are large.
+            shutil.rmtree(artifacts, ignore_errors=True)
             status = failed[0]["status"]
             return (EXIT_FAIL if status == "fail" else EXIT_INFRA), results, overhead, xlog
         if code != 0 or len(results) != len(payload):
-            # Kept: the runner never reported, so the xcresult is the only diagnostic.
-            errors = [l.strip() for l in out.splitlines() if re.search(r"error:|Testing failed|Early unexpected exit", l)]
-            reason = errors[0] if errors else "xcodebuild exit %d" % code
+            # Kept: the runner never reported, so the driver's artifacts are the only diagnostic.
+            reason = key_values(out).get("REASON") or "%s exit %d" % (PLATFORM.visitor_driver, code)
             results.append({"index": batch[len(results)]["num"] if len(results) < len(batch) else 0,
                             "status": "infra", "seconds": 0, "message": reason[:300], "screenshot": ""})
             return EXIT_INFRA, results, overhead, xlog
-        shutil.rmtree(bundle, ignore_errors=True)
+        shutil.rmtree(artifacts, ignore_errors=True)
         return EXIT_PASS, results, overhead, xlog
 
     # -- attempt -----------------------------------------------------------
@@ -737,8 +833,7 @@ class Runner(object):
         video_proc = None
         if self.opts["video"]:
             att["video"] = os.path.join(adir, "video.mp4")
-            video_proc = subprocess.Popen(["xcrun", "simctl", "io", self.udid, "recordVideo", "--codec=h264", "--force",
-                                           att["video"]], stdout=open(os.path.join(logs, "video.log"), "w"),
+            video_proc = subprocess.Popen([PLATFORM.driver, "record-video", self.udid, att["video"]], stdout=open(os.path.join(logs, "video.log"), "w"),
                                           stderr=subprocess.STDOUT)
         engaged = {"operator": False}
         code = EXIT_PASS
@@ -746,6 +841,7 @@ class Runner(object):
             code = self.execute(number, att, log, engaged)
         finally:
             self.cleanup(att, log, engaged)
+            self.collect_app_log(att)
             if video_proc:
                 video_proc.send_signal(signal.SIGINT)
                 try:
@@ -772,7 +868,7 @@ class Runner(object):
             self.offline.control({"reset": True, "loggedIn": True, "available": True}, log)
         # Preamble: clear the visitor session, then a ping deeplink whose only effect is a known
         # error marker. Seeing that marker proves both URLs were delivered, i.e. the one-time
-        # SpringBoard "Open in ...?" dialog (tapped by the XCUITest prologue) is out of the way.
+        # SpringBoard "Open in ...?" dialog (tapped by the visitor runner's prologue on iOS) is out of the way.
         # A last session/clear resets the error marker; scenario expectations poll, so they wait
         # for it. Also closes survey/alert/ended screens left by an earlier attempt.
         started = time.time()
@@ -798,8 +894,21 @@ class Runner(object):
                 code = EXIT_INFRA
             else:
                 msg = "; ".join(r["note"] for r in results if r.get("note"))
-                code, m = self.openurl("session/clear", log)
-                msg = msg or m
+                if self.sc.needs_jwt:
+                    # Authenticate the way a person does: configure the SDK first (the main screen's
+                    # configure button), wait until it is configured, authenticate afterwards. An
+                    # authenticate deeplink on an unconfigured app configures and authenticates in
+                    # one go, and that failed about every second time with "Unable to authenticate"
+                    # (seen live 2026-12-18); by hand it never fails.
+                    ready = [{"num": 0, "label": "harness: configure SDK", "segment": seg("tapElement", name="main_configure_sdk_button", timeout=10)},
+                             {"num": 0, "label": "harness: SDK configured", "segment": seg("expectState", values=["idle"], timeout=30)}]
+                    code, results, _, xlog = self.run_batch(ready, att, log)
+                    if code != EXIT_PASS:
+                        msg = "SDK not configured within 30s (log: %s)" % rel(xlog, att["dir"])
+                        code = EXIT_INFRA
+                if code == EXIT_PASS:
+                    code, m = self.openurl("session/clear", log)
+                    msg = msg or m
         self.row(att, 0, "harness", "reset app: clear session, deeplink ping, open-URL dialog, wait idle",
                  "PASS" if code == EXIT_PASS else "INFRA", time.time() - started, "", msg)
         if code != EXIT_PASS:
@@ -846,7 +955,7 @@ class Runner(object):
                 if code != EXIT_PASS:
                     if not att["failure"]:
                         att["failure"] = {"num": batch[0]["num"], "title": batch[0]["step"].title,
-                                          "message": "xcodebuild failed before the step ran", "log": xlog}
+                                          "message": "the visitor driver failed before the step ran", "log": xlog}
                     self.mark_not_run(att, steps[i:])
                     return code
                 continue
@@ -863,6 +972,8 @@ class Runner(object):
                 args = [a.replace("{run}", self.run_token) for a in step.op_args]
                 if self.inject and step.num == self.inject[0] and number in self.inject[1]:
                     args[1] = INJECTED
+                if args[0] == "expect-visitor-audio":
+                    ensure_tone()
                 op_code, out = self.operator(args, log, run_dir=att["dir"])
                 first = out.strip().splitlines()[0] if out.strip() else ""
                 code = {0: EXIT_PASS, 3: EXIT_FAIL, 2: EXIT_USAGE, 10: EXIT_PRECONDITION, 11: EXIT_PRECONDITION,
@@ -907,9 +1018,10 @@ class Runner(object):
             f.write("--- cleanup ---\n")
         if engaged["operator"] and self.sc.needs_operator:
             self.operator(["end", "--timeout", "10"], log, run_dir=os.path.join(att["dir"], "cleanup"))
-        if self.udid:
+        # --keep-screen (debugging): leave the app as the last step left it, to look at it by hand.
+        if self.udid and not self.opts.get("keep_screen"):
             for path in ("engagement/end", "session/clear"):
-                run_cmd(["xcrun", "simctl", "openurl", self.udid, "%s://%s" % (URL_SCHEME, path)], log=log, timeout=30)
+                PLATFORM.call(["open-url", self.udid, "%s://%s" % (PLATFORM.url_scheme, path)], log=log, timeout=60)
 
     # -- reports -----------------------------------------------------------
 
@@ -918,7 +1030,7 @@ class Runner(object):
         lines = ["# %s — attempt %d: %s" % (self.sc.name, number, verdict), ""]
         if self.sc.title:
             lines += [self.sc.title, ""]
-        lines += ["Run `%s` · simulator %s (%s) · %s · %s" % (self.ticket, SIM_NAME, self.udid,
+        lines += ["Run `%s` · %s %s (%s) · %s · %s" % (self.ticket, PLATFORM.device_kind, PLATFORM.device_name, self.udid,
                   time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(att["started"])), fmt_secs(att["seconds"])), ""]
         lines += ["| # | side | step | result | duration | screenshot |", "|---|------|------|--------|----------|------------|"]
         for r in att["rows"]:
@@ -937,14 +1049,15 @@ class Runner(object):
             f = att["failure"]
             lines.append("**Failed at step %s** (`%s`): %s" % (f["num"], f["title"].replace("{run}", self.run_token), f["message"]))
             if f.get("log"):
-                lines.append("xcodebuild log: `%s`" % rel(f["log"], att["dir"]))
+                lines.append("%s log: `%s`" % (PLATFORM.visitor_driver, rel(f["log"], att["dir"])))
             lines.append("")
         if att["overheads"]:
             o = att["overheads"]
-            lines.append("XCUITest invocations: %d, xcodebuild overhead %.1f s total (%.1f–%.1f s each)."
-                         % (len(o), sum(o), min(o), max(o)))
-        lines.append("Logs: `logs/runner.log` (commands, operator output), `logs/batch-*` (XCUITest)."
+            lines.append("%s invocations: %d, overhead %.1f s total (%.1f–%.1f s each)."
+                         % (PLATFORM.visitor_driver, len(o), sum(o), min(o), max(o)))
+        lines.append("Logs: `logs/runner.log` (commands, operator output), `logs/batch-*` (visitor steps)."
                      + (" Operator artifacts: `operator/`." if os.path.isdir(os.path.join(att["dir"], "operator")) else "")
+                     + (" App console (Core debug logs, redacted): `logs/app.log`." if att.get("app_log") else "")
                      + (" Video: `video.mp4`." if att.get("video") else ""))
         with open(os.path.join(att["dir"], "result.md"), "w") as f:
             f.write("\n".join(lines) + "\n")
@@ -1004,14 +1117,14 @@ class Runner(object):
             for n in range(1, max_attempts + 1):
                 if n > 1 and self.opts["prepare"]:
                     try:
-                        self.prepare_simulator(pre_log)
+                        self.prepare_device(pre_log)
                     except Stop as e:
                         say("retry: %s" % e.message)
                         break
                 a = self.attempt(n)
                 attempts.append(a)
                 if a["code"] == EXIT_PASS:
-                    say("attempt %d: PASS (%d steps, %s, %d XCUITest invocations)"
+                    say("attempt %d: PASS (%d steps, %s, %d visitor driver invocations)"
                         % (n, len(self.sc.steps), fmt_secs(a["seconds"]), a["batches"]))
                     break
                 f = a["failure"] or {}
@@ -1045,21 +1158,10 @@ class Runner(object):
         def git(*args):
             code, out = run_cmd(["git", "-C", self.wt] + list(args))
             return out.strip() if code == 0 else ""
-        core = "?"
-        try:
-            with open(os.path.join(self.wt, "WidgetsDependencies", "Package.swift")) as f:
-                found = re.search(r"ios-bundle/releases/download/([0-9.]+)/GliaCoreSDK", f.read())
-            core = found.group(1) if found else "local checkout"
-        except OSError:
-            pass
-        ios = "?"
-        code, out = run_cmd(["xcrun", "simctl", "list", "devices", "-j"])
-        if code == 0:
-            for runtime, devices in json.loads(out).get("devices", {}).items():
-                if any(d.get("udid") == self.udid for d in devices):
-                    ios = runtime.rsplit("iOS-", 1)[-1].replace("-", ".")
+        _, out = PLATFORM.call(["build-info", self.wt])
         return {"branch": git("rev-parse", "--abbrev-ref", "HEAD") or "?", "commit": git("rev-parse", "--short", "HEAD") or "?",
-                "dirty": bool(git("status", "--porcelain")), "core": core, "ios": ios}
+                "dirty": bool(git("status", "--porcelain")), "core": key_values(out).get("CORE", "?"),
+                "platform": PLATFORM.name, "os": self.device.get("OS") or "?"}
 
     def run_mode(self):
         try:
@@ -1136,13 +1238,30 @@ def dry_run(names):
             continue
         needs = [x for x, on in (("operator", sc.needs_operator), ("jwt", sc.needs_jwt), ("--offline", sc.needs_mock)) if on]
         print("%s: OK, %d steps%s; needs: %s" % (sc.name, len(sc.steps), " (UNVERIFIED)" if sc.status == "unverified" else "",
-                                                 ", ".join(needs) or "simulator only"))
+                                                 ", ".join(needs) or "device only"))
         for s in sc.steps:
             print("  %2d %-40s -> %s" % (s.num, s.title[:40], s.describe()))
     return EXIT_USAGE if failed else EXIT_PASS
 
 
+def show_app_log(count):
+    """Prints the last lines the running app wrote to its console, redacted. Changes nothing."""
+    try:
+        with open(APP_CONSOLE_RAW, "rb") as f:
+            raw = f.read()
+    except OSError:
+        say("no app console file: the app was not launched by device-prepare")
+        return EXIT_PRECONDITION
+    lines = redact_console(raw.decode("utf-8", "replace")).splitlines()
+    sys.stdout.write("\n".join(lines[-count:]) + ("\n" if lines else ""))
+    return EXIT_PASS
+
+
 def main(argv):
+    if argv and argv[0] == "--app-log":
+        if len(argv) > 2 or (len(argv) == 2 and not argv[1].isdigit()):
+            return usage("--app-log takes an optional line count")
+        return show_app_log(int(argv[1]) if len(argv) == 2 else 200)
     opts = {"run": None, "retry": False, "video": False, "prepare": False, "app": None, "offline": False,
             "no_op_shots": False}
     positional = []
@@ -1159,7 +1278,7 @@ def main(argv):
             i += 2
             continue
         flag = {"--retry": "retry", "--video-on-failure": "video", "--prepare": "prepare", "--offline": "offline",
-                "--no-operator-screenshots": "no_op_shots"}.get(a)
+                "--no-operator-screenshots": "no_op_shots", "--keep-screen": "keep_screen"}.get(a)
         if flag:
             opts[flag] = True
         elif a in ("--dry-run", "--validate"):
@@ -1170,16 +1289,19 @@ def main(argv):
             positional.append(a)
         i += 1
     try:
+        global PLATFORM
         if dry:
             if not positional:
                 return usage("--dry-run needs a scenario or 'all'")
+            PLATFORM = Platform()
             return dry_run(positional)
         if len(positional) != 2:
             return usage("expected <scenario> <worktree>")
-        scenario = parse_scenario(resolve_scenario_path(positional[0]))
         wt = os.path.realpath(positional[1])
-        if not os.path.isdir(os.path.join(wt, "GliaWidgets.xcworkspace")):
-            raise Stop(EXIT_PRECONDITION, "not an ios-sdk-widgets working copy: %s" % positional[1])
+        if not os.path.isdir(wt):
+            raise Stop(EXIT_PRECONDITION, "worktree not found: %s" % positional[1])
+        PLATFORM = Platform(wt)
+        scenario = parse_scenario(resolve_scenario_path(positional[0]))
         if opts["app"]:
             opts["app"] = os.path.realpath(opts["app"])
             if not opts["prepare"]:

@@ -9,7 +9,7 @@ Verdict source: <gate exit code | scenario exit code + step | verifier row>
 ## What failed
 | Stage | Item | Exit / verdict | Where |
 |-------|------|----------------|-------|
-| unit-test | GliaWidgetsTests/FooTests/testBar() | 1 | runs/MOB-XXXX/logs/unit-test-GliaWidgetsTests-<time>.log |
+| unit-test | <test id> | 1 | runs/MOB-XXXX/logs/unit-test-<target>-<time>.log |
 | scenario | chat-basic step 6 `expect: …` | 1 | runs/MOB-XXXX/attempt-<n>/scenario/chat-basic/summary.md |
 | verifier | criterion 2 CONTRADICTED | — | runs/MOB-XXXX/attempt-<n>/verifier.md |
 

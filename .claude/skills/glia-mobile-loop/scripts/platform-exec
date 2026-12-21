@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Runs a platform command: platforms/<platform>/<command> with the same arguments.
+#
+# Usage: platform-exec <command> [args...]
+#
+# The platform comes from the first argument that is an existing directory (the worktree the
+# command works on); with no such argument, from the repo this skill is installed in
+# (scripts/platform). The command's own exit code is passed through.
+# Exit of this wrapper itself: 2 usage, 3 platform not recognised or command missing for it.
+
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ $# -ge 1 ]] || { printf 'platform-exec: error: command required\n' >&2; exit 2; }
+command="$1"; shift
+dir=""
+for arg in "$@"; do
+  if [[ "$arg" != -* && -d "$arg" ]]; then dir="$arg"; break; fi
+done
+platform="$("$here/platform" ${dir:+"$dir"})" || exit $?
+target="$(dirname "$here")/platforms/$platform/$command"
+[[ -x "$target" ]] || { printf '%s: error: platform %s has no %s command (expected %s)\n' "$command" "$platform" "$command" "$target" >&2; exit 3; }
+exec "$target" "$@"

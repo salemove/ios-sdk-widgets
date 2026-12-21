@@ -1,14 +1,15 @@
 # shellcheck shell=bash disable=SC2034
-# Shared helpers for the glia-mobile-loop harness scripts. Source it, do not run it.
+# Shared, platform-neutral helpers for the glia-mobile-loop harness scripts. Source it, do not run it.
+# Platform helpers (simulator, build tool) live in platforms/<platform>/lib.sh.
 #
 # Exit codes used by every script:
 #   0  success (gate passed / action done)
 #   1  gate failed (compile error, failing test, lint violation, missing variable,
 #      unsafe removal refused)
 #   2  usage error
-#   3  precondition missing (worktree, tool, simulator runtime, built app, env file)
-#   4  infrastructure failure not caused by the code (package resolution, simulator
-#      boot, xcodebuild crashed without a compiler error, network)
+#   3  precondition missing (worktree, tool, device runtime, built app, env file, platform not set up)
+#   4  infrastructure failure not caused by the code (package resolution, device
+#      boot, build tool crashed without a compiler error, network)
 #
 # Secrets: values from the env file are never printed. Only variable NAMES appear
 # in output and logs.
@@ -21,13 +22,6 @@ HARNESS_HOME="${GLIA_HARNESS_HOME:-$HOME/.glia-mobile-loop}"
 HARNESS_ENV_FILE="${GLIA_HARNESS_ENV_FILE:-$HARNESS_HOME/env}"
 HARNESS_WORKTREES="$HARNESS_HOME/worktrees"
 HARNESS_DD_ROOT="$HARNESS_HOME/dd"
-
-# Owner's decision (2026-12-10): latest installed iOS, not the CI runtime (18.6).
-HARNESS_SIM_NAME="Harness iPhone 17"
-HARNESS_SIM_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17"
-
-TEST_APP_SCHEME="GliaTestApp"
-TEST_APP_BUNDLE_ID="com.glia.GliaTestApp"
 
 HARNESS_BASE_VARS=(GLIA_HARNESS_ENV GLIA_HARNESS_SITE_ID GLIA_HARNESS_QUEUE_ID GLIA_HARNESS_CDP_URL)
 
@@ -101,17 +95,6 @@ require_vars() {
 
 abs_path() { (cd "$1" 2>/dev/null && pwd -P); }
 
-# Verifies that $1 is a widgets working copy and prints its absolute path.
-resolve_widgets_worktree() {
-  local wt="${1:-}"
-  [[ -n "$wt" ]] || die 2 "worktree path required"
-  local abs
-  abs="$(abs_path "$wt")" || die 3 "worktree not found: $wt"
-  [[ -d "$abs/GliaWidgets.xcworkspace" ]] || die 3 "not an ios-sdk-widgets working copy: $abs"
-  git -C "$abs" rev-parse --git-dir >/dev/null 2>&1 || die 3 "not a git working copy: $abs"
-  printf '%s\n' "$abs"
-}
-
 # Ticket inferred from ~/.glia-mobile-loop/worktrees/<ticket>/<repo>, else empty.
 ticket_from_worktree() {
   local wt="$1" root
@@ -122,13 +105,14 @@ ticket_from_worktree() {
   esac
 }
 
-# Sets TICKET, RUN_DIR and DERIVED_DATA for a widgets worktree.
+# Sets TICKET, RUN_DIR and DERIVED_DATA (the build output folder of this worktree) for a worktree.
 #   $1 worktree (absolute), $2 value of --run (may be empty)
 setup_run() {
   local wt="$1" run="${2:-}" inferred
   inferred="$(ticket_from_worktree "$wt")"
   TICKET="${run:-${inferred:-_adhoc}}"
-  [[ "$TICKET" =~ ^[A-Za-z0-9._-]+$ ]] || die 2 "invalid --run value: $TICKET"
+  # A regression run lives one level down: runs/regression/<date>-<build>/.
+  [[ "$TICKET" =~ ^(regression/)?[A-Za-z0-9._-]+$ ]] || die 2 "invalid --run value: $TICKET"
   RUN_DIR="$HARNESS_SKILL_DIR/runs/$TICKET"
   mkdir -p "$RUN_DIR/logs"
   if [[ -n "$inferred" ]]; then
@@ -149,8 +133,6 @@ track_cost() {
 
 new_log() { printf '%s/logs/%s-%s.log\n' "$RUN_DIR" "$1" "$(now_stamp)"; }
 
-app_product_path() { printf '%s/Build/Products/Debug-iphonesimulator/%s.app\n' "$DERIVED_DATA" "$TEST_APP_SCHEME"; }
-
 # Records a non-secret KEY=VALUE in runs/<ticket>/harness.env (for later tooling).
 record_run_value() {
   local key="$1" value="$2" file="$RUN_DIR/harness.env"
@@ -161,83 +143,42 @@ record_run_value() {
 }
 
 # ---------------------------------------------------------------------------
-# Simulator
+# Platform
 # ---------------------------------------------------------------------------
 
-# Prints the UDID of the dedicated harness simulator, creating it when missing.
-harness_sim_udid() {
-  local udid
-  udid="$(xcrun simctl list devices -j 2>/dev/null | /usr/bin/python3 -c '
-import json, sys
-name = sys.argv[1]
-for devices in json.load(sys.stdin)["devices"].values():
-    for d in devices:
-        if d["name"] == name and d.get("isAvailable", True):
-            print(d["udid"]); sys.exit(0)
-' "$HARNESS_SIM_NAME")"
-  if [[ -z "$udid" ]]; then
-    local runtime
-    runtime="$(xcrun simctl list runtimes -j 2>/dev/null | /usr/bin/python3 -c '
-import json, sys
-ios = [r for r in json.load(sys.stdin)["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
-ios.sort(key=lambda r: [int(x) for x in r["version"].split(".")])
-print(ios[-1]["identifier"] if ios else "")
-')"
-    [[ -n "$runtime" ]] || die 3 "no iOS simulator runtime is installed (xcodebuild -downloadPlatform iOS)"
-    udid="$(xcrun simctl create "$HARNESS_SIM_NAME" "$HARNESS_SIM_TYPE" "$runtime" 2>/dev/null)" \
-      || die 4 "could not create simulator '$HARNESS_SIM_NAME'"
-  fi
-  printf '%s\n' "$udid"
-}
+HARNESS_PLATFORMS_DIR="$HARNESS_SKILL_DIR/platforms"
 
-sim_destination() { printf 'platform=iOS Simulator,id=%s\n' "$1"; }
+# Prints the platform (a folder name under platforms/) of the repo at $1; without $1, of the repo this
+# skill is installed in. Rules and exit codes: scripts/platform.
+detect_platform() { "$HARNESS_SCRIPTS_DIR/platform" "$@"; }
 
 # ---------------------------------------------------------------------------
-# xcodebuild helpers
+# Repos
 # ---------------------------------------------------------------------------
 
-XCODEBUILD_COMMON_FLAGS=(-scmProvider system -skipPackagePluginValidation -skipMacroValidation)
-
-# Prints up to $2 (default 5) distinct error lines from an xcodebuild log, first real error first,
-# then a "... and N more" line when the log holds more.
-first_errors() {
-  local log="$1" max="${2:-5}"
-  grep -E '(^|: )(fatal )?error: |^xcodebuild: error:|^error: |Testing failed:|^[[:space:]]+[^ ].*\(in target ' "$log" 2>/dev/null \
-    | grep -vE '^\s*$|warning: |^note: ' \
-    | sed -E 's/^[[:space:]]+//' \
-    | awk '!seen[$0]++' \
-    | awk -v max="$max" 'NR<=max{print} END{if(NR>max) printf "... and %d more error line(s) in the log\n", NR-max}'
+# Prints the name of the repo a checkout, worktree or git dir belongs to: the last part of its origin
+# URL, else the folder name of its main checkout. The URL itself is never printed.
+repo_name() {
+  local dir="$1" url common
+  url="$(git -C "$dir" config --get remote.origin.url 2>/dev/null || true)"
+  url="${url%/}"; url="${url%.git}"; url="${url##*[/:]}"
+  if [[ "$url" =~ ^[A-Za-z0-9._-]+$ ]]; then printf '%s\n' "$url"; return 0; fi
+  common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  basename "$(dirname "$common")"
 }
 
-# Classifies a failed xcodebuild log: prints "infra" or "code".
-classify_failure() {
-  local log="$1"
-  if grep -qE 'Could not resolve package dependencies|Failed to clone repository|failed downloading|Unable to boot|Unable to find a destination|Failed to install or launch the test runner|Test runner never began executing|The request was denied by service delegate' "$log"; then
-    echo infra
-  elif grep -qE '(^|: )error: ' "$log"; then
-    echo code
-  else
-    echo infra
-  fi
+# Loads platforms/<platform>/repos.conf into CORE_REPO, CORE_MARKERS, SDK_BASE, CORE_BASE,
+# PROTECTED_BRANCHES, TEST_APP_DIR, NEVER_STAGE and SNAPSHOTS_REPO. Keys: platforms/README.md.
+load_repos_conf() {
+  local platform="$1" file="$HARNESS_PLATFORMS_DIR/$1/repos.conf" key
+  [[ -f "$file" ]] || die 3 "platform $platform has no repos.conf (see platforms/README.md)"
+  CORE_REPO="" CORE_MARKERS="" SDK_BASE="" CORE_BASE="" PROTECTED_BRANCHES="" TEST_APP_DIR="" NEVER_STAGE="" SNAPSHOTS_REPO=""
+  # shellcheck disable=SC1090
+  source "$file"
+  for key in SDK_BASE PROTECTED_BRANCHES TEST_APP_DIR; do
+    [[ -n "${!key}" ]] || die 3 "$file does not set $key"
+  done
 }
 
-# Summarises an .xcresult bundle. Prints counts and failing tests; sets nothing.
-# Output lines: "counts <total> <passed> <failed> <skipped>" then "fail <name> | <message>".
-xcresult_summary() {
-  local bundle="$1"
-  xcrun xcresulttool get test-results summary --path "$bundle" --compact 2>/dev/null | /usr/bin/python3 -c '
-import json, sys
-try:
-    s = json.load(sys.stdin)
-except Exception:
-    sys.exit(1)
-print("counts", s.get("totalTestCount", 0), s.get("passedTests", 0), s.get("failedTests", 0), s.get("skippedTests", 0))
-for f in s.get("testFailures", []):
-    name = f.get("testIdentifierString") or f.get("testName", "?")
-    target = f.get("targetName", "")
-    msg = " ".join((f.get("failureText") or "").split())
-    if len(msg) > 200:
-        msg = msg[:200] + " ... [cut; full text in the result bundle]"
-    print("fail", (target + "/" if target and not name.startswith(target) else "") + name, "|", msg)
-'
-}
+# Prints the value of KEY from a ticket's meta file ($1 ticket or regression key, $2 KEY); empty when missing.
+meta_value() { sed -n "s/^$2=//p" "$HARNESS_WORKTREES/$1/meta" 2>/dev/null | head -1; }

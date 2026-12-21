@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Prints the platform a repo belongs to: the name of a folder under platforms/ (ios, android, ...).
+#
+# Usage: platform [<repo-or-worktree-dir>]
+#
+# Without a directory it looks at the repo this skill is installed in, so the harness follows the
+# project it is used from. Rules, first match wins:
+#   1. GLIA_HARNESS_PLATFORM, when set (tests and unusual layouts).
+#   2. An Xcode workspace, an Xcode project or Package.swift in the repo root  -> ios
+#      settings.gradle(.kts) or build.gradle(.kts) in the repo root            -> android
+# Exit: 0 printed, 2 usage, 3 not recognised, both kinds found, or platforms/<name>/ is not set up.
+
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+platforms="$(dirname "$here")/platforms"
+fail() { printf 'platform: error: %s\n' "$2" >&2; exit "$1"; }
+
+[[ $# -le 1 ]] || fail 2 "usage: platform [<repo-or-worktree-dir>]"
+name="${GLIA_HARNESS_PLATFORM:-}"
+if [[ -z "$name" ]]; then
+  dir="${1:-}"
+  if [[ -z "$dir" ]]; then
+    dir="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)" || fail 3 "this skill is not inside a git repo; pass a directory or set GLIA_HARNESS_PLATFORM"
+  fi
+  [[ -d "$dir" ]] || fail 3 "not a directory: $dir"
+  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)"
+  root="${root:-$dir}"
+  ios=0 android=0
+  compgen -G "$root/*.xcworkspace" >/dev/null && ios=1
+  compgen -G "$root/*.xcodeproj" >/dev/null && ios=1
+  [[ -f "$root/Package.swift" ]] && ios=1
+  compgen -G "$root/settings.gradle*" >/dev/null && android=1
+  compgen -G "$root/build.gradle*" >/dev/null && android=1
+  case "$ios$android" in
+    10) name=ios ;;
+    01) name=android ;;
+    11) fail 3 "$root looks like both an iOS and an Android project; set GLIA_HARNESS_PLATFORM" ;;
+    *)  fail 3 "$root is neither an iOS nor an Android project (no Xcode project, Package.swift or Gradle files in its root)" ;;
+  esac
+fi
+[[ "$name" =~ ^[a-z0-9_-]+$ ]] || fail 3 "invalid platform name"
+[[ -d "$platforms/$name" ]] || fail 3 "platform '$name' detected, but platforms/$name/ is not set up in this harness (see platforms/README.md)"
+printf '%s\n' "$name"

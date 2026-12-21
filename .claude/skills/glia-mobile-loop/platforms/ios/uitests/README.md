@@ -1,4 +1,4 @@
-# uitests/ — visitor-side XCUITest segments (phase 3)
+# platforms/ios/uitests/ — visitor-side XCUITest segments (phase 3)
 
 A standalone Xcode project with ONE UI test bundle, `HarnessUITests`, that drives the already
 running GliaTestApp by bundle id (`XCUIApplication(bundleIdentifier: "com.glia.GliaTestApp")`).
@@ -17,7 +17,7 @@ Normally `scripts/scenario-run` builds and runs this for you. By hand:
 
 ```
 DD=~/.glia-mobile-loop/dd/uitests
-xcodebuild build-for-testing -project uitests/HarnessUITests.xcodeproj -scheme HarnessUITests \
+xcodebuild build-for-testing -project platforms/ios/uitests/HarnessUITests.xcodeproj -scheme HarnessUITests \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath $DD -scmProvider system
 XTR=$(ls $DD/Build/Products/*.xctestrun)
 TEST_RUNNER_HARNESS_VALUE='unconfigured|idle' TEST_RUNNER_HARNESS_SCREENSHOT=/abs/path/state.png \
@@ -52,7 +52,7 @@ Segments: `acceptOpenURLDialog`, `activate`, `expectState`, `expectAuthState`, `
 ## Proven on "Harness iPhone 17" (iOS 18.6, Xcode 26.3), 2026-12-08
 
 - **Attaching across invocations works and the app is not terminated.** GliaTestApp launched once
-  by `sim-prepare` (pid 15508). Five separate `xcodebuild test-without-building` invocations:
+  by `device-prepare` (pid 15508). Five separate `xcodebuild test-without-building` invocations:
   (1) `testTapElement` `main_settings_button`, (2) `testExpectScreen settings` → pass; pid 15508;
   (3) new invocation `testExpectScreen settings` → pass (the sheet opened by invocation 1 was still
   up), (4) `testTapElement screen_settings_barButtonItem_done`, (5) `testExpectScreen main` → pass;

@@ -5,7 +5,8 @@
 #
 # Always required: GLIA_HARNESS_ENV GLIA_HARNESS_SITE_ID GLIA_HARNESS_QUEUE_ID GLIA_HARNESS_CDP_URL
 #   --need jwt   adds GLIA_HARNESS_JWT_SCRIPT (must be an executable file)
-#   --need core  adds GLIA_HARNESS_CORE_PATH (must be an ios-sdk checkout that builds as a package)
+#   --need core  adds GLIA_HARNESS_CORE_PATH (must be a checkout of the platform's Core repo: it holds the
+#                CORE_MARKERS files of platforms/<platform>/repos.conf)
 # File: $GLIA_HARNESS_ENV_FILE or ~/.glia-mobile-loop/env. A non-empty variable already in
 # the process environment overrides the file.
 # Exit: 0 all set, 1 missing/invalid (names listed), 2 usage, 3 env file missing.
@@ -46,9 +47,13 @@ if [[ $need_jwt -eq 1 && -n "${GLIA_HARNESS_JWT_SCRIPT:-}" && ! -x "${GLIA_HARNE
 fi
 if [[ $need_core -eq 1 && -n "${GLIA_HARNESS_CORE_PATH:-}" ]]; then
   core="${GLIA_HARNESS_CORE_PATH/#\~/$HOME}"
-  if [[ ! -f "$core/GliaCoreSDK/Package.swift" || ! -f "$core/Dependencies/Package.swift" ]]; then
-    problems+=("GLIA_HARNESS_CORE_PATH (not an ios-sdk checkout with GliaCoreSDK/Package.swift and Dependencies/Package.swift)")
-  fi
+  load_repos_conf "$(detect_platform)" 
+  for marker in $CORE_MARKERS; do
+    if [[ ! -f "$core/$marker" ]]; then
+      problems+=("GLIA_HARNESS_CORE_PATH (not a ${CORE_REPO:-core} checkout: $marker is missing)")
+      break
+    fi
+  done
 fi
 if [[ -n "${GLIA_HARNESS_CDP_URL:-}" && ! "$GLIA_HARNESS_CDP_URL" =~ ^https?://[^/:]+:[0-9]+/?$ ]]; then
   problems+=("GLIA_HARNESS_CDP_URL (expected http://host:port)")

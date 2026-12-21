@@ -55,7 +55,123 @@ async function waitEnded(page, timeoutMs) {
   }
 }
 
+// Audio the operator's browser receives from the visitor. The RTCPeerConnections of the hub page
+// are found through the debugger (Runtime.queryObjects); the page's own code is not touched.
+async function onPeerConnections(page, functionDeclaration, args = []) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const proto = await session.send('Runtime.evaluate', { expression: 'RTCPeerConnection.prototype' });
+    const found = await session.send('Runtime.queryObjects', { prototypeObjectId: proto.result.objectId });
+    const result = await session.send('Runtime.callFunctionOn', {
+      objectId: found.objects.objectId,
+      functionDeclaration,
+      arguments: args.map((value) => ({ value })),
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    return JSON.parse(result.result.value);
+  } finally {
+    await session.detach().catch(() => {});
+  }
+}
+
+// Packets received on the busiest inbound audio stream, or null when there is none.
+const INBOUND_PACKETS = `async function() {
+  let best = null;
+  for (const pc of this) {
+    if (pc.connectionState === 'closed') continue;
+    (await pc.getStats()).forEach((s) => {
+      if (s.kind === 'audio' && s.type === 'inbound-rtp' && (best === null || s.packetsReceived > best)) best = s.packetsReceived;
+    });
+  }
+  return JSON.stringify(best);
+}`;
+
+// Listens to the visitor's audio for `ms` and counts the moments when a single pitch near `hz`
+// stands out of the speech band. Loudness alone would also rise with talk or noise in the room.
+const HEAR_PITCH = `async function(ms, hz) {
+  const tracks = [];
+  for (const pc of this) {
+    if (pc.connectionState === 'closed') continue;
+    for (const r of pc.getReceivers()) if (r.track && r.track.kind === 'audio' && r.track.readyState === 'live') tracks.push(r.track);
+  }
+  if (!tracks.length) return JSON.stringify(null);
+  const audio = new AudioContext();
+  try {
+    await audio.resume();
+    const analyser = audio.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0;
+    for (const t of tracks) audio.createMediaStreamSource(new MediaStream([t])).connect(analyser);
+    const bins = new Float32Array(analyser.frequencyBinCount);
+    const width = audio.sampleRate / analyser.fftSize;
+    const from = Math.floor(300 / width), to = Math.ceil(3400 / width);
+    let samples = 0, hits = 0, best = 0;
+    const started = performance.now();
+    while (performance.now() - started < ms) {
+      await new Promise((r) => setTimeout(r, 100));
+      analyser.getFloatFrequencyData(bins);
+      let peak = from;
+      for (let i = from; i <= to; i++) if (bins[i] > bins[peak]) peak = i;
+      const band = Array.from(bins.slice(from, to + 1)).sort((a, b) => a - b);
+      const above = bins[peak] - band[Math.floor(band.length / 2)];
+      samples++;
+      if (Math.abs(peak * width - hz) <= 60 && above >= 25 && bins[peak] > -80) { hits++; best = Math.max(best, above); }
+    }
+    return JSON.stringify({ samples, hits, best: Math.round(best), state: audio.state });
+  } finally {
+    await audio.close();
+  }
+}`;
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const TONE_HZ = 1000;
+
 export const commands = {
+  // Proves sound travels visitor -> operator. Waits for the visitor's audio stream, listens to it
+  // for 1.5 s as it is, then plays --tone <file> (a 1 kHz tone) on the Mac's speakers, which the
+  // simulator hears through the Mac's microphone, and listens for 2 s more. Passes when the tone's
+  // pitch is heard while it plays and was not there before. Unmutes the Mac for the tone and
+  // restores the mute after.
+  async 'expect-visitor-audio'(ctx) {
+    const tone = ctx.options.tone;
+    if (!tone || !fs.existsSync(tone)) throw usage('expect-visitor-audio needs --tone <sound file>');
+    const deadline = Date.now() + ctx.timeoutMs;
+    let packets = null;
+    while (Date.now() < deadline) {
+      packets = await onPeerConnections(ctx.page, INBOUND_PACKETS);
+      if (packets > 20) break;
+      await pause(500);
+    }
+    if (!(packets > 20)) throw assertionFailed(`no audio stream from the visitor within ${ctx.timeoutMs / 1000}s`);
+    const { execFileSync, spawn } = await import('node:child_process');
+    const osa = (script) => execFileSync('osascript', ['-e', script], { encoding: 'utf8' }).trim();
+    const before = await onPeerConnections(ctx.page, HEAR_PITCH, [1500, TONE_HZ]);
+    const wasMuted = osa('output muted of (get volume settings)') === 'true';
+    let during;
+    try {
+      if (wasMuted) osa('set volume without output muted');
+      const player = spawn('afplay', [tone], { stdio: 'ignore' });
+      during = await onPeerConnections(ctx.page, HEAR_PITCH, [2000, TONE_HZ]);
+      player.kill();
+    } finally {
+      if (wasMuted) osa('set volume with output muted');
+    }
+    const after = await onPeerConnections(ctx.page, INBOUND_PACKETS);
+    if (!before || !during || after === null) throw assertionFailed('the audio stream from the visitor disappeared during the measurement');
+    const fields = {
+      packets: after - packets,
+      heard_before: `${before.hits}/${before.samples}`,
+      heard_with_tone: `${during.hits}/${during.samples}`,
+      tone_above_band_db: during.best,
+    };
+    const numbers = `heard in ${fields.heard_with_tone} moments with the tone, ${fields.heard_before} before it`;
+    if (after <= packets) throw assertionFailed('the visitor audio stream stopped: no new packets during the measurement');
+    if (before.hits * 5 > before.samples) throw assertionFailed(`a ${TONE_HZ} Hz sound was already there before the tone, so the check cannot tell: ${numbers}`);
+    if (during.hits * 2 < during.samples) throw assertionFailed(`the tone did not reach the operator: ${numbers}`);
+    return fields;
+  },
+
   async check(ctx) {
     await ensureLoggedIn(ctx.page, ctx.hubUrl, ctx.timeoutMs);
     const state = await readAvailability(ctx.page, structureTimeout(ctx));

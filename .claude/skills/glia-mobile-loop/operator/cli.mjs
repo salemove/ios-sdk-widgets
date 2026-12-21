@@ -27,6 +27,7 @@ const DEFAULT_TIMEOUT_S = {
   'set-unavailable': 15,
   screenshot: 15,
   inspect: 30,
+  'expect-visitor-audio': 30,
 };
 
 const USAGE = `usage: operator <command> [args] [--run-dir <dir>] [--timeout <s>]

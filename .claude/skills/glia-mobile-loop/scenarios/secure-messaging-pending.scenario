@@ -1,0 +1,36 @@
+# secure-messaging-pending: a secure conversation is pending (sent, not yet handled by an
+# operator) -> opening Secure Messaging again shows the transcript, not the welcome screen.
+# Needs GLIA_HARNESS_JWT_SCRIPT (env-check --need jwt).
+# Rule: SecureConversations.PendingInteraction, `pendingStatus`.
+# The steps after the check only clean up for the next run (see secure-messaging-basic).
+# Verified 2026-12-18: 3 live passes in a row; shown failing: 20261218-181523-secure-messaging-pending-negative-step9; screenshots reviewed by the owner.
+title: Pending secure conversation: Secure Messaging opens the transcript
+status: verified
+
+visitor: authenticate
+expect: auth authenticated within 30s
+visitor: start secure_messaging
+expect: screen secure_messaging
+visitor: send secure message "Pending hello {run}"
+expect: screen secure_message_sent within 20s
+visitor: close engagement screen
+expect: screen main
+visitor: start secure_messaging
+expect: state secure_messaging
+expect: screen secure_transcript
+expect: message from visitor "Pending hello {run}"
+expect: no error
+operator: accept within 60s
+operator: end
+# Clean-up only, so no screen is expected here: the automatic reply that comes when the operator
+# ends is sometimes already read by now (welcome screen) and sometimes not (transcript, where
+# 8 seconds mark it as read).
+visitor: close engagement screen
+expect: screen main
+visitor: start secure_messaging
+expect: state secure_messaging
+visitor: wait 8s
+visitor: close engagement screen
+expect: screen main
+visitor: deauthenticate
+expect: auth unauthenticated within 30s

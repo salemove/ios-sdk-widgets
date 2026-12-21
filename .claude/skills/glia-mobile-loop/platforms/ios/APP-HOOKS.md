@@ -38,6 +38,11 @@ one warm-up `openurl` (e.g. `gliatestapp://session/clear`), then tap
 `XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]` if it exists. The dialog is not part of
 GliaTestApp's accessibility tree.
 
+**Console log file.** Launched with the environment variable `GLIA_HARNESS_CORE_LOG_FILE=<path>`, the app reopens
+its standard output on that file (append, line-buffered) and, once the SDK is configured, sets the log level to
+debug (`AppState+Harness.swift`). Off without the variable. `device-prepare` sets it; see `README.md` in this folder → App
+console log. Lines printed before the hook runs (app launch) are not captured.
+
 ## 2. State markers (GliaTestApp only)
 
 Three accessibility elements in a 3×1 pt transparent window above every SDK window (level `.alert + 2`, never key, no

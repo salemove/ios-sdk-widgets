@@ -10,7 +10,7 @@ import XCTest
 ///   `HARNESS_NAME`, `HARNESS_TIMEOUT`, `HARNESS_OPTIONAL`, `HARNESS_SCREENSHOT` (PNG path on the Mac).
 /// - all: `HARNESS_RESULT_FILE` (JSON results on the Mac), `HARNESS_DEFAULT_TIMEOUT`.
 ///
-/// No method calls `launch()`: segments attach to the app process `sim-prepare` started.
+/// No method calls `launch()`: segments attach to the app process `device-prepare` started.
 final class Segments: XCTestCase {
     override func setUp() {
         super.setUp()

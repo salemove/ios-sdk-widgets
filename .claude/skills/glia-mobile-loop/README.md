@@ -1,7 +1,11 @@
 # glia-mobile-loop
 
-A Claude Code skill for the Glia iOS SDKs (ios-sdk-widgets, ios-sdk). It proves things end to end:
-the visitor in GliaTestApp on the iOS simulator, a real operator in GliaHub. Three modes:
+A Claude Code skill for the Glia mobile SDKs. It proves things end to end: the visitor in the test
+app on a simulator or emulator, a real operator in GliaHub. The flow, scenarios, operator and runner
+are platform-neutral; each platform's tooling is isolated in `platforms/<name>/` and chosen from the
+repo the skill is used in (`platforms/README.md`). Set up today: iOS. The SDK repo is detected from the checkout the skill is used in; what cannot be
+detected (Core repo, base branches) is in `platforms/<name>/repos.conf`; `scripts/repos` prints both.
+Three modes:
 
 | Command | What it does |
 |---------|--------------|
@@ -20,7 +24,7 @@ rules and steps: `SKILL.md`. One file per mode: `flows/`.
 
 1. `mkdir -p ~/.glia-mobile-loop && cp env.example ~/.glia-mobile-loop/env && chmod 600 ~/.glia-mobile-loop/env`,
    then fill in site id, queue id (dedicated harness site/queue on beta), `GLIA_HARNESS_CORE_PATH`
-   (your ios-sdk checkout; the harness only makes worktrees from it), and `GLIA_HARNESS_JWT_SCRIPT`
+   (your checkout of the Core repo; the harness only makes worktrees from it), and `GLIA_HARNESS_JWT_SCRIPT`
    if you want authenticated scenarios. Check with `scripts/env-check --need core`.
 2. `scripts/chrome-start`, log into GliaHub (beta) in that window once, keep one hub tab open, set
    yourself Available. `operator/operator check` must print `STATE=ready`.
@@ -29,8 +33,8 @@ rules and steps: `SKILL.md`. One file per mode: `flows/`.
 3. `cd operator && npm ci`.
 4. GliaHub selectors were calibrated on beta on 2026-12-10. If live operator steps fail with exit 4,
    the hub UI changed: recalibrate (`operator/README.md` → Selector calibration).
-5. Self-check: `scripts/scenario-run selftest-offline <a widgets worktree>`.
-6. Tools on PATH: `gh` (logged in), `acli` (logged in), Xcode with an iOS simulator runtime, Node.
+5. Self-check: `scripts/scenario-run selftest-offline <an SDK worktree>`.
+6. Tools on PATH: `gh` (logged in), `acli` (logged in), Node, and the platform's tools (iOS: Xcode with an iOS simulator runtime).
 7. Free disk: about 3 GB per ticket (derived data). The loop stops under 8 GB free.
 
 ## Using it
@@ -67,12 +71,10 @@ match `*/glia-mobile-loop/scripts/*`.
 |------|------|
 | `SKILL.md` | shared rules and the numbered steps |
 | `flows/` | one file per mode: `task.md`, `bug.md`, `regression.md` |
-| `fake-camera/` | the simulator fake camera, injected into the app at launch |
 | `failures/` | the failure log (git-ignored) |
 | `references/` | detail read on demand: gates, scenarios/reproduction, commit/PR |
 | `templates/` | criteria, state, attempt report, final report, not-reproduced report, PR body, verifier prompt |
 | `scripts/` | gates and setup (`scripts/README.md`) |
 | `operator/` | GliaHub operator CLI (Playwright over CDP) |
-| `uitests/` | XCUITest visitor segments |
+| `platforms/` | one folder per platform; `platforms/README.md` is the contract, `platforms/ios/` the iOS setup (gates, simulator, XCUITest runner, fake camera, app hooks) |
 | `scenarios/` | platform-neutral scenario files |
-| `APP-HOOKS.md` | GliaTestApp deeplinks, state markers and identifiers the harness relies on |

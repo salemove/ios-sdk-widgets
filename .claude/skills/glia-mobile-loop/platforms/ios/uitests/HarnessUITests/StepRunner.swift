@@ -1,10 +1,11 @@
+import Vision
 import XCTest
 
 /// Executes visitor steps against an already running GliaTestApp.
 ///
 /// Rules (PLAN.md phase 3): elements are found by accessibility identifier only; every wait
 /// is a bounded poll on a condition (no fixed sleeps); the app is never launched, only
-/// activated, so the process started by `sim-prepare` keeps its state across invocations.
+/// activated, so the process started by `device-prepare` keeps its state across invocations.
 final class StepRunner {
     static let appBundleID = "com.glia.GliaTestApp"
     static let springboardBundleID = "com.apple.springboard"
@@ -83,7 +84,7 @@ final class StepRunner {
         allowNotificationsIfAsked()
         switch app.state {
         case .notRunning, .unknown:
-            throw StepFailure(message: "GliaTestApp is not running (start it with scripts/sim-prepare)", infra: true)
+            throw StepFailure(message: "GliaTestApp is not running (start it with scripts/device-prepare)", infra: true)
         case .runningForeground:
             break
         default:
@@ -190,6 +191,9 @@ final class StepRunner {
         case "expectMessage":
             try expectMessage(role: try required(step.role, "role"), text: try required(step.text, "text"), timeout: timeout)
 
+        case "expectTextOnScreen":
+            try expectTextOnScreen(try required(step.text, "text"), timeout: timeout)
+
         case "expectAlert":
             let name = try required(step.name, "name")
             try waitFor(Identifier.alert(name), timeout: timeout)
@@ -222,7 +226,31 @@ final class StepRunner {
             let textView = try waitFor(Identifier.secureWelcomeTextView, timeout: timeout)
             textView.tap()
             textView.typeText(text)
-            try waitFor(Identifier.secureWelcomeSend, timeout: timeout).tap()
+            // The keyboard covers the Send button, and a tap there lands on the keyboard. Close
+            // the keyboard the way a person does, by tapping the screen's title, then send.
+            let send = try waitFor(Identifier.secureWelcomeSend, timeout: timeout)
+            let title = element("secureConversations_welcomeTitle_label")
+            if title.exists { title.tap() }
+            guard poll(timeout: 5, { send.isHittable }) else {
+                throw StepFailure(message: "the Send button is not tappable (still covered by the keyboard?)")
+            }
+            send.tap()
+
+        case "tapCheckMessages":
+            // "Check Messages" is on the welcome screen and on the "message sent" screen.
+            let buttons = ["secureConversations_confirmationCheckMessages_button",
+                           "secureConversations_welcomeCheckMessages_button"].map { element($0) }
+            var found: XCUIElement?
+            guard poll(timeout: timeout, { found = buttons.first { $0.exists && $0.isHittable }; return found != nil }),
+                  let button = found else {
+                throw StepFailure(message: "no 'Check Messages' button to tap within \(Int(timeout))s")
+            }
+            button.tap()
+
+        case "wait":
+            // The visitor does nothing for this long. For behaviour that depends on time on a
+            // screen, such as unread secure messages being marked as read after 6 seconds.
+            Thread.sleep(forTimeInterval: timeout)
 
         case "resetUI":
             resetUI()
@@ -272,7 +300,23 @@ final class StepRunner {
         guard let identifier = Identifier.screen(name) else {
             throw StepFailure(message: "unknown screen '\(name)'", infra: true)
         }
-        try waitFor(identifier, timeout: timeout)
+        guard name == "main" else {
+            try waitFor(identifier, timeout: timeout)
+            return
+        }
+        // The app's main screen stays in the hierarchy under every SDK screen, so "main" means
+        // that it is there and no SDK screen covers it.
+        let covers = ["survey", "chat", "call", "secure_messaging", "secure_message_sent"].compactMap(Identifier.screen)
+        var covering = ""
+        let matched = poll(timeout: timeout) {
+            guard element(identifier).exists else { covering = "absent"; return false }
+            covering = covers.first { element($0).exists } ?? ""
+            return covering.isEmpty
+        }
+        guard matched else {
+            let why = covering == "absent" ? "'\(identifier)' is not there" : "'\(covering)' still covers it"
+            throw StepFailure(message: "main screen not shown within \(Int(timeout))s: \(why)")
+        }
     }
 
     /// The call's video button (`media_video_button`) has an accessibility label ("Selected")
@@ -424,6 +468,47 @@ final class StepRunner {
         }
     }
 
+    /// The text is readable on the screen right now. Read from a screenshot with text
+    /// recognition, never from the accessibility tree: an accessibility lookup walks the chat
+    /// list's rows and was seen scrolling it, so it cannot tell what the visitor really sees.
+    func expectTextOnScreen(_ text: String, timeout: Double) throws {
+        let wanted = Self.recognitionKey(text)
+        var seen = ""
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            seen = screenText()
+            if Self.recognitionKey(seen).contains(wanted) { return }
+            if Date() >= deadline { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        throw StepFailure(message: "'\(text)' is not on the screen within \(Int(timeout))s; the screen reads: \(seen.suffix(300))")
+    }
+
+    /// Every line of text recognised on the screen, top to bottom.
+    func screenText() -> String {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return "" }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        // Vision's origin is the bottom left corner.
+        let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+        return lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+    }
+
+    /// Letters and digits only, with the characters text recognition confuses made equal, so a
+    /// text wrapped over two lines or read with "O" for "0" still matches.
+    static func recognitionKey(_ text: String) -> String {
+        String(text.lowercased().compactMap { character -> Character? in
+            guard character.isLetter || character.isNumber else { return nil }
+            switch character {
+            case "o": return "0"
+            case "i", "l": return "1"
+            default: return character
+            }
+        })
+    }
+
     func expectMessage(role: String, text: String, timeout: Double) throws {
         guard role == "visitor" || role == "operator" else {
             throw StepFailure(message: "role must be visitor or operator, got '\(role)'", infra: true)
@@ -540,6 +625,9 @@ enum Identifier {
             "call": "call_root_view",
             "survey": "survey_submit_button",
             "secure_messaging": "secureConversations_welcome_textView",
+            "secure_message_sent": "secureConversations_confirmationCheckMessages_button",
+            // The secure transcript is the chat screen; pair it with `expect: state secure_messaging`.
+            "secure_transcript": "chat_root_view",
             "settings": "screen_settings_barButtonItem_done",
             "bubble": "bubble_view",
         ][name]

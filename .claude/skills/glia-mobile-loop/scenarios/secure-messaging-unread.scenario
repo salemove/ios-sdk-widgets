@@ -1,0 +1,36 @@
+# secure-messaging-unread: the visitor has an unread message and no pending conversation ->
+# Secure Messaging opens the transcript with that message.
+# Needs GLIA_HARNESS_JWT_SCRIPT (env-check --need jwt).
+# The owner's flow: the visitor sends a secure message and leaves; the operator accepts, replies
+# and ends; the visitor comes back and authenticates again.
+# Rule: SecureConversations.PendingInteraction, `unreadMessageCount`.
+# The last steps only clean up for the next run (see secure-messaging-basic).
+# Verified 2026-12-18: 3 live passes in a row; shown failing: 20261218-182131-secure-messaging-unread-negative-step18; screenshots reviewed by the owner.
+title: Unread message: Secure Messaging opens the transcript
+status: verified
+
+visitor: authenticate
+expect: auth authenticated within 30s
+visitor: start secure_messaging
+expect: screen secure_messaging
+visitor: send secure message "Unread hello {run}"
+expect: screen secure_message_sent within 20s
+visitor: close engagement screen
+expect: screen main
+visitor: deauthenticate
+expect: auth unauthenticated within 30s
+operator: accept within 60s
+operator: send "Unread reply {run}"
+operator: end
+visitor: authenticate
+expect: auth authenticated within 30s
+visitor: start secure_messaging
+expect: state secure_messaging
+expect: screen secure_transcript
+expect: message from operator "Unread reply {run}"
+expect: no error
+visitor: wait 8s
+visitor: close engagement screen
+expect: screen main
+visitor: deauthenticate
+expect: auth unauthenticated within 30s

@@ -1,4 +1,4 @@
-// Fake camera for the harness simulator. Not part of the app or the SDKs: sim-prepare builds this
+// Fake camera for the harness simulator. Not part of the app or the SDKs: device-prepare builds this
 // file into a dylib and injects it at launch with DYLD_INSERT_LIBRARIES (simulator only).
 //
 // Core SDK compiles the camera capturer out on simulator builds: it creates an RTCVideoSource and a

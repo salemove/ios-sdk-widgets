@@ -1,0 +1,30 @@
+# chat-follows-new-messages: a visitor who has not scrolled up always sees the newest message.
+# After the visitor sends a message the keyboard stays open; the operator then sends several
+# messages in a row and each one must end up on screen without the visitor scrolling.
+# Found 2026-12-14: the list stopped following after a visitor send and showed only the unread
+# indicator (runs/HARNESS-CHAT-UX/evidence).
+# The checks are `expect: text on screen`, which reads a screenshot. An `expect: message` lookup
+# walks every row, and that lookup itself was seen moving the list to the top, so it cannot tell
+# whether the message was on screen before it looked.
+# Verified 2026-12-21: 3 live passes in a row; shown failing: 20261221-081831-chat-follows-new-messages-negative-step15; screenshots reviewed by the owner.
+title: The chat list follows new operator messages after the visitor has sent one
+status: verified
+
+visitor: start chat
+visitor: tap alert positive if shown within 8s
+expect: state queued
+operator: accept within 60s
+expect: state engaged_chat
+expect: screen chat
+visitor: send "V1 {run}"
+operator: send "O1 {run}"
+expect: text on screen "O1 {run}" within 20s
+visitor: send "V2 long {run} Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
+visitor: send "V3 {run}"
+operator: send "O2 {run}"
+operator: send "O3 long {run} Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris."
+operator: send "O4 {run}"
+operator: send "O5 {run}"
+expect: text on screen "O5 {run}" within 20s
+operator: end
+expect: state ended

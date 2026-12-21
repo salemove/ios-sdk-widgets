@@ -80,9 +80,9 @@ def render(e):
                                "failed": "failed again on the retry"}.get(e.get("retry"), "-"),
         "| **Seen before** | %s |" % ("first time" if not e.get("earlier") else "%d earlier time(s): %s" % (
             len(e["earlier"]), ", ".join("[%s](../%s/failure.md)" % (i, i) for i in e["earlier"][-5:]))),
-        "| **Build** | branch `%s`, commit `%s`%s, Core %s, iOS %s |" % (
+        "| **Build** | branch `%s`, commit `%s`%s, Core %s, %s |" % (
             build.get("branch", "?"), build.get("commit", "?"), " (uncommitted changes)" if build.get("dirty") else "",
-            build.get("core", "?"), build.get("ios", "?")),
+            build.get("core", "?"), build.get("os") or "iOS %s" % build.get("ios", "?")),
         "| **Run** | %s, mode %s, %s |" % (e.get("ticket", "?"), e.get("mode") or "not recorded", e["time"]),
         "| **Decision** | **%s**%s |" % (e["decision"], " (%s) %s" % (e.get("decided", ""), e.get("decision_note", ""))
                                        if e["decision"] != "open" else ", waiting for the owner"),

@@ -1,8 +1,9 @@
 # scenarios/ — platform-neutral scenario files
 
 One file per scenario, `<name>.scenario`, plain text. Nothing in a file is iOS-specific: an
-Android harness can read the same files and map each step to its own tooling. The iOS mapping
-lives in `scripts/scenario-run` (deeplinks, operator CLI) and `uitests/` (XCUITest segments).
+Android platform can run the same files. `scripts/scenario-run` turns each step into a deeplink, an
+operator command or a visitor segment, and the platform's driver executes it (`platforms/README.md`).
+The iOS column below is the iOS implementation, `platforms/ios/uitests/` (XCUITest).
 
 Run one: `scripts/scenario-run <name> <worktree> [--run <TICKET>] [--retry] [--video-on-failure] [--prepare]`.
 Check all files without running: `scripts/scenario-run --dry-run all`.
@@ -46,9 +47,12 @@ Visitor actions (`visitor:`):
 | `deauthenticate` | de-authenticate | deeplink `auth/deauthenticate` |
 | `open settings` / `close settings` | the test app's settings screen | deeplink `widgets/settings` / XCUITest `closeSettings` |
 | `send "<text>"` | type and send a chat message; passes when the visitor's own bubble shows it | XCUITest `sendChatMessage` (`chat_textView`, `chat_sendButton`, `chat_message_visitor_<n>`) |
-| `send secure message "<text>"` | type and send on the Secure Messaging welcome screen | XCUITest `sendSecureMessage` |
-| `close engagement screen` | close the ended chat/call screen | XCUITest `closeEngagementUI` (`header_close_button`) |
-| `tap alert positive\|negative\|close` | tap a button of the SDK alert shown | XCUITest `tapAlertButton` (`alert_positive_button`, …) |
+| `start secure_messaging from ui` | open Secure Messaging with the test app's own button. Use it when the next step must follow within a second or two: the deeplink form costs a visitor driver start (about 4 s) before the next UI step | XCUITest `tapElement` (`main_secure_messaging_button`) |
+| `send secure message "<text>"` | type on the Secure Messaging welcome screen, close the keyboard, tap Send. Does not check the result: follow it with `expect: screen secure_message_sent` | XCUITest `sendSecureMessage` |
+| `tap check messages` | tap "Check Messages" on the Secure Messaging welcome screen or on the "message sent" screen; opens the secure transcript | XCUITest `tapCheckMessages` (`secureConversations_confirmationCheckMessages_button`, `secureConversations_welcomeCheckMessages_button`) |
+| `wait <N>s` | the visitor does nothing for N seconds. Only for behaviour that depends on time on a screen, e.g. unread secure messages are marked as read after 6 s in the transcript (`wait 8s`) | XCUITest `wait` |
+| `close engagement screen` | close the chat/call screen, or any Secure Messaging screen (welcome, "message sent", transcript) | XCUITest `closeEngagementUI` (`header_close_button`) |
+| `tap alert positive\|negative\|close` | tap a button of the SDK alert shown. The words are the SDK's identifiers, not the button's meaning: in the Leave Current Conversation dialog "Stay" is `positive` and "Leave" is `negative` | XCUITest `tapAlertButton` (`alert_positive_button`, …) |
 | `submit survey` / `dismiss survey` | survey buttons | XCUITest (`survey_submit_button` / `survey_cancel_button`) |
 | `tap survey option "<label>"` | tap a survey answer by its visible label, or by the end of it (option buttons read "Unselected: No"); the first match is tapped, so pick a label that is unique on the screen | XCUITest `tapSurveyOption` |
 | `accept open url dialog` | dismiss the system "Open in …?" dialog (normally automatic) | XCUITest `acceptOpenURLDialog` (SpringBoard `Open`) |
@@ -62,7 +66,8 @@ Expectations (`expect:`), all polled until true or the timeout:
 | `auth authenticated\|unauthenticated` | 15 s | marker `harness_auth_state` |
 | `error <code>` (`<prefix>*` matches a prefix) / `no error` | 15 s | marker `harness_last_error` |
 | `message from visitor\|operator "<text>"` | 30 s | a cell `chat_message_<role>_<n>` whose value is the text |
-| `screen main\|chat\|call\|survey\|secure_messaging\|settings\|bubble` | 15 s | `screen_main`, `chat_root_view`, `call_root_view`, `survey_submit_button`, `secureConversations_welcome_textView`, `screen_settings_barButtonItem_done`, `bubble_view` |
+| `screen main\|chat\|call\|survey\|secure_messaging\|secure_message_sent\|secure_transcript\|settings\|bubble` — `main` is strict: the app's main screen is there and no SDK screen covers it. `secure_messaging` is the welcome screen, `secure_message_sent` the confirmation after sending, `secure_transcript` the transcript (the chat screen; pair it with `expect: state secure_messaging`) | 15 s | `screen_main`, `chat_root_view`, `call_root_view`, `survey_submit_button`, `secureConversations_welcome_textView`, `secureConversations_confirmationCheckMessages_button`, `chat_root_view`, `screen_settings_barButtonItem_done`, `bubble_view` |
+| `text on screen "<text>"` — the text is readable on the screen right now. Read from a screenshot with text recognition, so it does not touch the app: use it when the question is what the visitor sees without scrolling (an `expect: message` lookup walks the chat rows and can move the list). Compares letters and digits only | 15 s | XCUITest `expectTextOnScreen` (screenshot + Vision text recognition) |
 | `survey` | 15 s | = `screen survey` |
 | `visitor video on\|off` — the visitor's own video, read from the call's video button | 15 s | `media_video_button` label non-empty = on |
 | `visitor video stays on` — watched for the whole `within` window; fails the moment it reads off | 15 s | same button, polled until the window ends |
@@ -74,7 +79,11 @@ Expectations (`expect:`), all polled until true or the timeout:
 Operator (`operator:`), passed to `operator/operator` (see operator/README.md); `within Ns` → `--timeout N`:
 `check`, `accept [chat|audio|video]` (→ `--media`), `send "<text>"`, `expect-message "<text>"`, `end`,
 `expect-engagement-ended`, `set-available`, `set-unavailable`, `reconnect` (reload the hub tab during an
-engagement and wait for the engagement view to return).
+engagement and wait for the engagement view to return), `expect-visitor-audio` (during an audio or video
+call: plays a 1 kHz tone on the Mac's speakers, which the simulator hears through the Mac's microphone,
+and asserts that this pitch arrives in the visitor's audio stream in the operator's browser; needs
+speakers, not headphones; unmutes the Mac for two seconds and restores the mute; test-only form
+`expect-visitor-audio silent` plays silence and must fail).
 
 Mock (`mock:`, only with `--offline`; drives the mock hub in `operator/test/` as visitor/backend):
 `incoming chat|audio|video`, `visitor says "<text>"`, `visitor ends`, `operator available|unavailable`.
@@ -92,19 +101,19 @@ Learned live; a scenario that ignores these fails at its own step, not because o
   the site has a survey, the survey opens straight away with no alert. Example:
   `chat-operator-ends-survey.scenario`.
 
-## How the iOS runner executes a scenario
+## How the runner executes a scenario (iOS tools named as the example)
 
 1. Preconditions (environment problems exit 3, the scenario did not run): `env-check`
    (`--need jwt` when needed), `operator check` must be `ready` (if the scenario has operator
-   steps), uitests built (`build-for-testing` when sources changed), harness simulator booted and
-   GliaTestApp running (`--prepare` runs `sim-prepare` first).
+   steps), the platform's visitor runner built (iOS: `build-for-testing` when sources changed), harness device ready and
+   GliaTestApp running (`--prepare` runs `device-prepare` first).
 2. Per attempt: optional video; a preamble (step 0) that clears the session, sends a ping
    deeplink, dismisses the one-time SpringBoard "Open in …?" dialog, closes leftovers and waits for
    `unconfigured`/`idle`; then the steps; then cleanup (operator `end` if an accept is still open,
    deeplinks `engagement/end` + `session/clear`) so the next attempt starts idle.
-3. Consecutive `expect:` and XCUITest `visitor:` steps run as ONE `xcodebuild test-without-building`
-   (`Segments/testRunSteps`, steps as JSON in `TEST_RUNNER_HARNESS_STEPS`). Deeplinks run between
-   them with `xcrun simctl openurl`; operator steps call the operator CLI.
+3. Consecutive `expect:` and UI `visitor:` steps run as ONE call of the platform driver's
+   `run-visitor-steps` (iOS: one `xcodebuild test-without-building`, `Segments/testRunSteps`). Deeplinks
+   run between them through the driver's `open-url`; operator steps call the operator CLI.
 4. Checkpoints: every expectation, every XCUITest visitor step and every passing operator step
    gets a screenshot `screenshots/<nn>-<side>-<step>.png` (visitor: simulator screen written by the
    test; operator: the hub tab). Deeplink and mock steps have none: the following expectation is
@@ -121,7 +130,8 @@ runs/<TICKET>/scenario/<name>/
     result.md                table: # | side | step | result | duration | screenshot
     screenshots/             <nn>-<side>-<step>.png
     logs/runner.log          every command (JWT redacted), operator output, batch timings
-    logs/batch-NN.json       per-step XCUITest results; batch-NN-xcodebuild.log
+    logs/batch-NN.json       per-step visitor results; batch-NN-steps.json (what was asked), batch-NN-driver.log
+    logs/app.log             the app's console output, redacted, with a marker line per harness action
     operator/                operator failure artifacts (DOM + PNG; may contain PII, keep local)
     video.mp4                only with --video-on-failure, only when the attempt failed
 ```
@@ -145,7 +155,7 @@ A new run of the same scenario and ticket replaces that scenario's directory.
 ```
 scripts/scenario-run selftest-offline <worktree> --offline --prepare [--app <GliaTestApp.app>] [--run <T>]
 ```
-`--offline` needs no env file, site, queue or operator Chrome: `sim-prepare` gets a temporary env
+`--offline` needs no env file, site, queue or operator Chrome: `device-prepare` gets a temporary env
 file with a FAKE site (configure fails, state stays `unconfigured`), the operator side runs against
 `operator/test/mock-server.mjs` in a throwaway headless Chrome on free ports (never 9222), started
 and killed by the runner. Needs `npm ci` in `operator/` and Google Chrome (`CHROME_BIN` overrides).

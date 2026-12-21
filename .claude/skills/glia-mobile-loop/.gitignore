@@ -10,7 +10,7 @@ DerivedData/
 *.xcresult
 xcuserdata/
 # created by xcodebuild inside the generated project; not part of it
-uitests/HarnessUITests.xcodeproj/project.xcworkspace/
+platforms/ios/uitests/HarnessUITests.xcodeproj/project.xcworkspace/
 
 # Never commit harness config or tokens
 env

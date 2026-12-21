@@ -44,6 +44,7 @@ the profile. Keep one GliaHub tab open.
 | `expect-message "<text>"` | Asserts the text appears in the transcript (substring match). | 30 s |
 | `end` | Clicks End, confirms the dialog if one appears, asserts the engagement ended. | 20 s |
 | `expect-engagement-ended` | UNVERIFIED. Asserts the operator view shows the engagement as ended (visitor ended it). | 30 s |
+| `expect-visitor-audio --tone <file>` | Verified live 2026-12-18. Proves sound travels visitor → operator: waits for the visitor's audio stream, listens 1.5 s, plays the file (a 1 kHz tone) on the Mac's speakers, listens 2 s more; passes when that pitch is heard only while the tone plays. Reads the hub page's RTCPeerConnections through the debugger. Unmutes the Mac for the tone and restores the mute. | 30 s |
 | `set-available` / `set-unavailable` | UNVERIFIED. Changes operator status. Recovery only; `check` never calls them. | 15 s |
 | `screenshot <name>` | Full-page screenshot of the hub tab to `<run-dir>/operator/<name>.png`. | 15 s |
 | `inspect [label]` | Selector-calibration dump (see below). | 30 s |

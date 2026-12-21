@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Prints the repos, branches and worktrees a run works with, so the flow text names none of them.
+#
+# Usage: repos [<TICKET> | regression-<name> | <repo-or-worktree-dir>]
+#
+# The SDK repo is detected: it is the repo of the directory given, of the ticket's worktree, or the
+# repo this skill is used in. Everything a platform cannot detect comes from
+# platforms/<platform>/repos.conf. Prints KEY=VALUE lines:
+#   PLATFORM, PLATFORM_DIR (the platform's folder in this skill: README.md, gates.md, APP-HOOKS.md)
+#   SDK_REPO (name), SDK_BASE, CORE_REPO, CORE_BASE, PROTECTED_BRANCHES, TEST_APP_DIR, NEVER_STAGE, SNAPSHOTS_REPO
+#   with a ticket that has worktrees: BRANCH, SDK_WORKTREE, CORE_WORKTREE (empty without local core),
+#   and SDK_BASE / CORE_BASE as that ticket was created with
+# Exit: 0 printed, 2 usage, 3 platform not recognised or not set up.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+[[ $# -le 1 ]] || usage
+arg="${1:-}"
+case "$arg" in -h|--help) usage ;; esac
+
+ticket="" dir=""
+if [[ -n "$arg" && -d "$arg" ]]; then
+  dir="$(abs_path "$arg")"
+elif [[ "$arg" =~ ^([A-Z][A-Z0-9]+-[0-9]+|regression-[A-Za-z0-9._-]+)$ ]]; then
+  ticket="$arg"
+  dir="$(meta_value "$ticket" WIDGETS_WORKTREE)"
+  [[ -n "$dir" && -d "$dir" ]] || dir=""
+elif [[ -n "$arg" ]]; then
+  usage
+fi
+if [[ -z "$dir" ]]; then
+  dir="$(git -C "$HARNESS_SKILL_DIR" rev-parse --show-toplevel 2>/dev/null)" \
+    || die 3 "this skill is not inside a git repo; pass a directory"
+fi
+
+platform="$(detect_platform "$dir")" || exit 3
+load_repos_conf "$platform"
+sdk_repo="$(repo_name "$dir")" || die 3 "not a git checkout: $dir"
+
+sdk_base="$SDK_BASE" core_base="$CORE_BASE"
+if [[ -n "$ticket" && -f "$HARNESS_WORKTREES/$ticket/meta" ]]; then
+  value="$(meta_value "$ticket" BASE)";      [[ -n "$value" ]] && sdk_base="$value"
+  value="$(meta_value "$ticket" CORE_BASE)"; [[ -n "$value" ]] && core_base="$value"
+fi
+
+printf 'PLATFORM=%s\nPLATFORM_DIR=%s\n' "$platform" "$HARNESS_PLATFORMS_DIR/$platform"
+printf 'SDK_REPO=%s\nSDK_BASE=%s\nCORE_REPO=%s\nCORE_BASE=%s\n' "$sdk_repo" "$sdk_base" "$CORE_REPO" "$core_base"
+printf 'PROTECTED_BRANCHES=%s\nTEST_APP_DIR=%s\nNEVER_STAGE=%s\nSNAPSHOTS_REPO=%s\n' "$PROTECTED_BRANCHES" "$TEST_APP_DIR" "$NEVER_STAGE" "$SNAPSHOTS_REPO"
+if [[ -n "$ticket" && -f "$HARNESS_WORKTREES/$ticket/meta" ]]; then
+  printf 'BRANCH=%s\nSDK_WORKTREE=%s\nCORE_WORKTREE=%s\n' "$(meta_value "$ticket" BRANCH)" "$(meta_value "$ticket" WIDGETS_WORKTREE)" "$(meta_value "$ticket" CORE_WORKTREE)"
+fi
+exit 0

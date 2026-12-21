@@ -1,7 +1,7 @@
 ---
 name: glia-mobile-loop
-description: Glia mobile SDK loop with three modes. task and bug take one Jira ticket (ios-sdk-widgets and/or ios-sdk) to a verified DRAFT pull request, proven end to end on the iOS simulator against a live GliaHub operator; bug first confirms the bug exists. regression checks a build with the verified scenarios and changes no code. Run only when the user types /glia-mobile-loop task|bug|regression <target> (or /glia-mobile-loop <MOB-1234> abort).
-argument-hint: <task|bug|regression> <MOB-1234 | build> [core=released] [abort]
+description: Glia mobile SDK loop with three modes. task and bug take one Jira ticket to a verified DRAFT pull request, proven end to end on the platform's simulator or emulator against a live GliaHub operator (platform taken from the repo: iOS is set up); bug first confirms the bug exists. regression runs every scenario against a branch and changes no code. Run only when the user types /glia-mobile-loop task|bug|regression <target> (or /glia-mobile-loop <MOB-1234> abort).
+argument-hint: <task|bug|regression> <MOB-1234 | branch> [core=released] [abort]
 disable-model-invocation: true
 allowed-tools:
   - Read
@@ -53,24 +53,41 @@ own. Follow both literally; stop only where they say "STOP".
 |------|--------|-----------------------------------------|-----------|
 | `task` | Jira key | `SK/flows/task.md` | draft PR |
 | `bug` | Jira key | `SK/flows/bug.md` | draft PR, or a "not reproduced" report for the owner |
-| `regression` | a build (branch, tag, Core version) | `SK/flows/regression.md` | report + failure log |
+| `regression` | a branch on `origin` | `SK/flows/regression.md` | report + failure log |
 
 No mode word, only a Jira key: read the ticket (step 2) and take `bug` when its issue type is Bug,
 else `task`; say which one you took. Anything else: STOP and ask. Record `mode:` in `state.md`.
+
+## Platform
+
+The steps below are the same on every platform; the tools are not. Before step 1 run
+`SK/scripts/platform`: it prints the platform of the repo this skill is used in (`ios` for an Xcode
+project, `android` for a Gradle project). Exit 3 means the repo is not recognised or that platform
+is not set up in `SK/platforms/`: STOP and say so. Record `platform:` in `state.md`, then read
+`SK/platforms/<platform>/README.md` now: it describes the device and what each
+`SK/scripts/<command>` does there. The `scripts/` commands in the steps pick the platform
+themselves from the worktree they are given.
+
+The steps name no repo. `SK/scripts/repos [T]` prints them: `SDK_REPO` (detected: the repo this
+skill is used in), `CORE_REPO`, `SDK_BASE`, `CORE_BASE`, `PROTECTED_BRANCHES`, `TEST_APP_DIR`,
+`NEVER_STAGE`, `PLATFORM_DIR`, and, once the ticket has worktrees, `BRANCH`, `SDK_WORKTREE` and
+`CORE_WORKTREE`. Run it before step 1 and again after step 4.1; where a step says "the SDK" or
+"Core", it means these.
 
 ## Paths (use absolute paths in every command; shell variables do not survive between calls)
 
 | Name | Path |
 |------|------|
 | `SK` | this skill's folder: `${CLAUDE_SKILL_DIR}` (if that shows literally, use the "Base directory for this skill" line) |
-| `T` | ticket key from `$ARGUMENTS` (task, bug), must match `^MOB-[0-9]+$`, else STOP and ask |
+| `T` | ticket key from `$ARGUMENTS` (task, bug), must match `^MOB-[0-9]+$`, else STOP and ask. `regression` has no ticket: its key, run folder and worktree are in `SK/flows/regression.md` |
 | `RUN` | `SK/runs/T/` (git-ignored; all loop files live here) |
-| `WT` / `CWT` | `~/.glia-mobile-loop/worktrees/T/ios-sdk-widgets` / `…/T/ios-sdk` |
+| `WT` / `CWT` | the SDK worktree and the Core worktree: `SDK_WORKTREE` / `CORE_WORKTREE` from `SK/scripts/repos T` (under `~/.glia-mobile-loop/worktrees/T/`) |
+| `PLATFORM_DIR` | the platform's folder in this skill, from `SK/scripts/repos` (`README.md`, `gates.md`, `APP-HOOKS.md`) |
 | `META` | `~/.glia-mobile-loop/worktrees/T/meta` (branch, bases, worktree paths; written by `worktree-create`) |
 
-Read on demand, not up front: `SK/references/gates.md` (step 7), `SK/references/scenarios.md`
+Read on demand, not up front: `SK/references/gates.md` with `PLATFORM_DIR/gates.md` (step 7), `SK/references/scenarios.md`
 (bug reproduction and step 8), `SK/references/pr.md` (step 10), `SK/scripts/README.md`, `SK/operator/README.md`,
-`SK/scenarios/README.md`, `SK/APP-HOOKS.md`. Templates are in `SK/templates/`.
+`SK/scenarios/README.md`, `SK/platforms/README.md` (what every platform provides), `SK/platforms/<platform>/APP-HOOKS.md`. Templates are in `SK/templates/`.
 
 ## Script run times
 
@@ -83,10 +100,10 @@ it uses no attempt.
 
 ## Hard rules
 
-- Never merge, never mark a PR ready, never change Jira status or fields, never force-push, never push to `master`, `development` or any branch not named `MOB-…`.
-- Never touch the owner's checkouts. All edits happen in `WT` / `CWT`. Never commit `runs/`, env files or `WidgetsDependencies/Package@swift-5.10.swift`.
+- Never merge, never mark a PR ready, never change Jira status or fields, never force-push, never push to a branch in `PROTECTED_BRANCHES` or any branch not named `MOB-…`.
+- Never touch the owner's checkouts. All edits happen in `WT` / `CWT`. Never commit `runs/`, env files or a `NEVER_STAGE` path.
 - Never print, log or store secret values (env values, JWTs). Mention variables by NAME only.
-- Never edit Claude settings, `.mcp.json`, `CLAUDE.md`, other skills, or this skill's `scripts/`, `operator/`, `uitests/`, `scenarios/` during a run. Needing to is harness work: STOP and tell the owner.
+- Never edit Claude settings, `.mcp.json`, `CLAUDE.md`, other skills, or this skill's `scripts/`, `platforms/`, `operator/`, `scenarios/` during a run. Needing to is harness work: STOP and tell the owner.
 - Jira only through `acli`, never MCP or another connector; if `acli` does not answer, STOP. GitHub only through `gh` and `git`.
 - **The operator side is a tool, not a subject.** Drive GliaHub to make the visitor side happen; never write a criterion, an assertion or a verdict about how GliaHub itself looks or behaves.
 - **Pass/fail comes from exit codes and assertions. A model can fail a run, never pass it.** Never re-label a red result as green, never weaken, skip, delete or loosen a test, assertion, scenario step, lint rule or snapshot reference to get green.
@@ -129,7 +146,7 @@ ids in every report and STOP message that follows a scenario failure.
 2. **Disk.** `df -g "$HOME"` (column "Avail", GB). A ticket needs ~3 GB (derived data ~2.5 GB + worktrees + xcresults).
    Under 8 GB: STOP. Under 15 GB: warn and continue. In both cases list old harness tickets with
    `ls ~/.glia-mobile-loop/worktrees` and `du -sh ~/.glia-mobile-loop/dd/* 2>/dev/null` and offer `SK/scripts/worktree-remove <OLD>` (evidence in `runs/` is kept). Never remove anything without the owner's yes.
-3. **Env.** Core mode first: `released` when `$ARGUMENTS` has `core=released`, else `local`; record `core_mode:` in `state.md`. `local` (the default while widgets `development` builds only against unreleased core): `SK/scripts/env-check --need core`. `released` (the base branch's own Core pins, for example a released 4.1.0): `SK/scripts/env-check`. 0 → go on. 1 → STOP: "add these names to `~/.glia-mobile-loop/env`: <names>". 3 → STOP: "create `~/.glia-mobile-loop/env` from `SK/env.example`".
+3. **Env.** Core mode first: `released` when `$ARGUMENTS` has `core=released`, else `local`; record `core_mode:` in `state.md`. `local` (the default while the SDK base branch builds only against unreleased core): `SK/scripts/env-check --need core`. `released` (the base branch's own Core pins, for example a released 4.1.0): `SK/scripts/env-check`. 0 → go on. 1 → STOP: "add these names to `~/.glia-mobile-loop/env`: <names>". 3 → STOP: "create `~/.glia-mobile-loop/env` from `SK/env.example`".
 4. **Operator.** `SK/operator/operator check --run-dir RUN`
    | Exit | Do |
    |------|----|
@@ -165,9 +182,9 @@ approved criteria (including retagging a line) needs the owner again: STOP and a
 ## Step 4 — Worktrees and baseline
 
 1. Core mode `local`: `SK/scripts/worktree-create T <slug> --core` (creates `WT` and `CWT`, branch `T-slug` in both, switches `WT` to local core). Core mode `released`: `SK/scripts/worktree-create T <slug>` (only `WT`; the build uses the Core pinned on the base branch). 0 → record branch/paths from `META` in `state.md`. 1 → STOP: branch checked out elsewhere (maybe the owner's checkout) — ask. 3 → fix the named precondition or STOP. 4 → retry once, then STOP.
-2. **App hooks present?** Grep `WT/GliaTestApp` for `harness_engagement_state`; it must match. If not: STOP — "the phase-1 app hooks are not on the base branch; scenarios cannot run".
-3. Baseline: `SK/scripts/build WT --run T` on the untouched branch. 0 → go on. 1 → if the errors match the core signature in `references/gates.md` ("unreleased core"), STOP and say exactly that; any other compile error on untouched code → STOP: "base branch does not build". 4 → retry once, then STOP.
-4. **Scope** (binding): read the code in `WT` and `CWT` and decide `widgets`, `core` or `both` by where the change must go. Record in `state.md`. With local core `CWT` always exists; it gets edits and a PR only when core is in scope. With released core there is no `CWT`: a ticket whose change must go into core cannot run that way — STOP and say so. Core-only tasks are still verified through GliaTestApp in `WT`.
+2. **App hooks present?** Grep `WT/<TEST_APP_DIR>` for `harness_engagement_state`; it must match. If not: STOP — "the phase-1 app hooks are not on the base branch; scenarios cannot run".
+3. Baseline: `SK/scripts/build WT --run T` on the untouched branch. 0 → go on. 1 → if the errors match the core signature in `PLATFORM_DIR/gates.md` ("unreleased core"), STOP and say exactly that; any other compile error on untouched code → STOP: "base branch does not build". 4 → retry once, then STOP.
+4. **Scope** (binding): read the code in `WT` and `CWT` and decide `sdk`, `core` or `both` by where the change must go. Record in `state.md`. With local core `CWT` always exists; it gets edits and a PR only when core is in scope. With released core there is no `CWT`: a ticket whose change must go into core cannot run that way — STOP and say so. Core-only tasks are still verified through the test app in `WT`.
 
 ## Step 5 — Mode-specific (bug: confirm the bug first)
 
@@ -177,9 +194,9 @@ Only the `bug` flow has a step 5; it is in `SK/flows/bug.md`. `task` goes from s
 
 Create `RUN/attempt-n/` (its creation time starts the attempt's cost phase). In `WT` (and `CWT` if core is in scope):
 - Read neighbouring code first, reuse existing patterns; follow the repo `.claude/CLAUDE.md` (and the core repo's for `CWT`).
-- Unit tests for every `[unit]` criterion and for essential logic, in the existing test style. Record criterion → test id (`Target/Class/testMethod`) in `state.md`.
-- New accessibility identifiers or GliaTestApp hooks the scenario needs are allowed in product code (decision 19); they ship in this PR. New XCUITest segments, operator commands or scenario vocabulary are harness work: STOP and tell the owner what is missing — never weaken the check instead.
-- Iterate cheaply while coding: `SK/scripts/build WT --run T`, `SK/scripts/unit-test WT --run T --only <Target/Class>`, `SK/scripts/lint WT --run T`. Leave step 6 only when these are green for what you touched.
+- Unit tests for every `[unit]` criterion and for essential logic, in the existing test style. Record criterion → test id (its form: `PLATFORM_DIR/gates.md`) in `state.md`.
+- New accessibility identifiers or test app hooks the scenario needs are allowed in product code (decision 19); they ship in this PR. New visitor segments, operator commands or scenario vocabulary are harness work: STOP and tell the owner what is missing — never weaken the check instead.
+- Iterate cheaply while coding: `SK/scripts/build WT --run T`, `SK/scripts/unit-test WT --run T --only <test id>`, `SK/scripts/lint WT --run T`. Leave step 6 only when these are green for what you touched.
 - From attempt 2 on, start from `RUN/attempt-(n-1)/report.md` → "Proposed fix".
 
 ## Step 7 — Gates (order and rules: `SK/references/gates.md`)
@@ -193,7 +210,7 @@ A blocking gate at 1 is a failed attempt unless the triage in gates.md proves, b
 
 1. Map every `[sim]` criterion to a scenario + checkpoint step in `RUN/scenario-map.md` (bugs: include the repro scenario; no `[sim]` criteria at all: the nearest existing scenario as regression). No fitting scenario → write one into `RUN/scenarios/`, validate with `scenario-run --dry-run <path>`. Missing vocabulary → harness work: STOP.
 2. `SK/operator/operator check --run-dir RUN` again (table in step 1.4); `env-check --need jwt` if a scenario authenticates.
-3. Video scenarios get a picture from the harness fake camera, injected at every app launch (`SK/scripts/README.md` → Fake camera); nothing to switch on.
+3. Video scenarios get a picture from the harness fake camera, injected at every app launch (`PLATFORM_DIR/README.md` → Fake camera); nothing to switch on.
 4. Unit tests reinstall the app, so the app is prepared last: run each scenario with
    `SK/scripts/scenario-run <name-or-path> WT --run T --prepare --retry --video-on-failure`
    then copy `RUN/scenario/<name>/` to `RUN/attempt-n/scenario/<name>/`.
@@ -244,7 +261,8 @@ and offer `SK/scripts/worktree-remove T --force` (only on the owner's explicit y
 - Criteria need approval, or approved criteria would have to change.
 - Branch is checked out elsewhere; base branch does not build; app hooks missing; core signature error.
 - A `public` API must change, or a decision in PLAN.md section 2 would have to change.
-- A new XCUITest segment, operator command or scenario vocabulary is needed (harness work).
+- A new visitor segment, operator command or scenario vocabulary is needed (harness work).
+- The platform is not recognised or not set up (`scripts/platform` exit 3).
 - A draft scenario failed at one of its own steps (exit 6).
 - Bug mode: the bug could not be reproduced (`SK/flows/bug.md`).
 - `acli` does not answer.
@@ -258,14 +276,15 @@ Each STOP: update `state.md` (`status: waiting-owner`, `question:`), state the e
 
 - GliaHub selectors for check, accept, send, expect-message and end were calibrated live on beta on 2026-12-10 (status per selector: `SK/operator/README.md` → Selectors). Operator exit 4 now means the hub UI differs from `selectors.mjs`: STOP as in step 1.4.
 - Which scenarios are verified and which are drafts: `SK/scripts/scenario-status`. A draft earns the label by three live passes in a row, a shown failure, and the owner's look at its screenshots (`scenario-status promote`); only the owner promotes.
+- Only iOS is set up; an Android repo stops at the platform check until `platforms/android/` exists (`SK/platforms/README.md`).
 - The simulator has no camera. Video scenarios see the harness fake camera's picture, not a real one; a real camera needs a real device, which the harness does not drive.
-- `regression` mode is a skeleton: its scope is not defined yet (`SK/flows/regression.md`).
-- The phase-1 app hooks must be on the widgets base branch (step 4.2).
-- Widgets `development` builds only against unreleased core, hence local core by default; `core=released` runs against the base branch's own pins (steps 1.3 and 4.1).
-- Core unit tests have no harness script yet (`references/gates.md`).
+- `regression` runs scenarios only and needs the test app hooks on the branch under test; no branch on `origin` has them yet, so it stops at its hook check until they are merged (`SK/flows/regression.md`).
+- The phase-1 app hooks must be on the SDK base branch (step 4.2).
+- On iOS the SDK base branch builds only against unreleased core, hence local core by default; `core=released` runs against the base branch's own pins (steps 1.3 and 4.1).
+- Core unit tests have no harness script yet (`PLATFORM_DIR/gates.md`).
 - Screenshots reach the PR by one manual drag-and-drop step (`references/pr.md`).
 
 ## First-time setup (owner)
 
 See `SK/README.md`: fill `~/.glia-mobile-loop/env` from `SK/env.example`; `SK/scripts/chrome-start`,
-log into GliaHub beta and allow camera and microphone for it; `cd SK/operator && npm ci`; `SK/scripts/scenario-run selftest-offline <widgets-worktree>`.
+log into GliaHub beta and allow camera and microphone for it; `cd SK/operator && npm ci`; `SK/scripts/scenario-run selftest-offline <SDK worktree>`.

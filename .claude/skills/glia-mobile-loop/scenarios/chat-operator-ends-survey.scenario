@@ -1,10 +1,13 @@
-# chat-operator-ends-survey: DRAFT, UNVERIFIED.
+# chat-operator-ends-survey:
 # The operator ends the chat; the visitor gets the post-engagement survey straight away (no
 # "engagement ended" alert first, seen live 2026-12-11), answers it and submits.
-# Depends on the survey configured for the harness site/queue: its required yes/no question is
-# answered with "No" (the label "Yes" appears twice on that survey). A changed survey breaks this step.
+# Depends on the survey configured for the harness site/queue. It has four required questions: the
+# first comes pre-answered, the yes/no one is answered with "No" (the label "Yes" appears twice on
+# that survey), the 1-5 scale with "3" and the last single choice with "Sure! Sounds fun!". The last
+# two are below the fold. A changed survey breaks these steps.
+# Verified 2026-12-18: 3 live passes in a row; shown failing: 20261218-171510-chat-operator-ends-survey-negative-step9; screenshots reviewed by the owner.
 title: Operator ends the chat; the visitor answers the survey
-status: unverified
+status: verified
 
 visitor: start chat
 visitor: tap alert positive if shown within 8s
@@ -14,5 +17,7 @@ expect: state engaged_chat
 operator: end
 expect: survey within 20s
 visitor: tap survey option "No"
+visitor: tap survey option "3"
+visitor: tap survey option "Sure! Sounds fun!"
 visitor: submit survey
 expect: screen main

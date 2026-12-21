@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Switches a widgets worktree between a local ios-sdk (core) checkout and the released core.
+#
+# Usage: core-local <worktree> (<core-path> | --disable | --status) [--run <TICKET>] [--force]
+#
+# Wraps <worktree>/scripts/local-core (which writes the untracked
+# WidgetsDependencies/Package@swift-5.10.swift), then re-resolves packages into the
+# worktree's derived data and drops stale build products.
+# Refuses a <core-path> that is a main checkout (the owner's) rather than a linked
+# worktree, unless --force.
+# Exit: 0 done, 1 refused, 2 usage, 3 precondition (bad path), 4 package resolution failed.
+
+source "$(dirname "$0")/lib.sh"
+
+usage() { sed -n '4p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+wt="" core="" mode="" run="" force=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --disable) mode=disable; shift ;;
+    --status) mode=status; shift ;;
+    --run) run="${2:-}"; shift 2 || usage ;;
+    --force) force=1; shift ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) if [[ -z "$wt" ]]; then wt="$1"; elif [[ -z "$core" ]]; then core="$1"; mode=enable; else usage; fi; shift ;;
+  esac
+done
+[[ -n "$mode" ]] || usage
+wt="$(resolve_widgets_worktree "$wt")" || exit $?
+[[ -x "$wt/scripts/local-core" ]] || die 3 "$wt/scripts/local-core not found (branch predates the SPM migration)"
+
+if [[ "$mode" == status ]]; then
+  "$wt/scripts/local-core" status
+  exit 0
+fi
+
+setup_run "$wt" "$run"
+
+if [[ "$mode" == enable ]]; then
+  core="$(abs_path "${core/#\~/$HOME}")" || die 3 "core path not found"
+  git_dir="$(git -C "$core" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || die 3 "core path is not a git checkout: $core"
+  common_dir="$(git -C "$core" rev-parse --path-format=absolute --git-common-dir)"
+  if [[ "$git_dir" == "$common_dir" && $force -eq 0 ]]; then
+    die 1 "$core is a main checkout, not a harness worktree; pass --force to build against it anyway"
+  fi
+  "$wt/scripts/local-core" enable "$core" >/dev/null || die 3 "local-core enable failed for $core"
+else
+  "$wt/scripts/local-core" disable >/dev/null || die 3 "local-core disable failed"
+fi
+
+# Stale products from the other core flavour break incremental builds.
+rm -rf "$DERIVED_DATA/Build"
+
+log="$(new_log core-local)"
+start=$SECONDS
+xcodebuild -resolvePackageDependencies \
+  -workspace "$wt/GliaWidgets.xcworkspace" \
+  -scheme "$TEST_APP_SCHEME" \
+  -derivedDataPath "$DERIVED_DATA" \
+  "${XCODEBUILD_COMMON_FLAGS[@]}" \
+  > "$log" 2>&1
+status=$?
+if [[ $status -ne 0 ]]; then
+  say "FAILED resolving packages ($((SECONDS - start))s)"
+  first_errors "$log" 5
+  say "log: $log"
+  exit 4
+fi
+
+state="$("$wt/scripts/local-core" status)"
+record_run_value CORE_MODE "$mode"
+[[ "$mode" == enable ]] && record_run_value CORE_WORKTREE "$core"
+say "OK ($mode, packages resolved in $((SECONDS - start))s)"
+say "$state"
+exit 0

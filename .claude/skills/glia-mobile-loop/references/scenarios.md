@@ -1,6 +1,6 @@
 # Scenarios (bug reproduction and step 8)
 
-`SK` = this skill's folder, `WT` = widgets worktree, `RUN` = `SK/runs/T`, `n` = current attempt.
+`SK` = this skill's folder, `WT` = the SDK worktree (`SK/scripts/repos T`), `RUN` = `SK/runs/T`, `n` = current attempt.
 Vocabulary and file format: `SK/scenarios/README.md` (read it before writing a scenario).
 
 ## Runner

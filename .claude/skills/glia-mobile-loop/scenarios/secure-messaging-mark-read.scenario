@@ -1,0 +1,42 @@
+# secure-messaging-mark-read: unread messages are marked as read only after the transcript has
+# been shown for 6 seconds (Glia.markUnreadMessagesDelaySeconds).
+# Needs GLIA_HARNESS_JWT_SCRIPT (env-check --need jwt).
+# Closed sooner, the message stays unread and Secure Messaging opens the transcript again.
+# After 6 seconds it is read, nothing is pending, and Secure Messaging opens the welcome screen.
+# Verified 2026-12-18: 3 live passes in a row; shown failing: 20261218-182311-secure-messaging-mark-read-step17; screenshots reviewed by the owner.
+title: Unread message is read after 6 seconds in the transcript, not sooner
+status: verified
+
+visitor: authenticate
+expect: auth authenticated within 30s
+visitor: start secure_messaging
+expect: screen secure_messaging
+visitor: send secure message "Mark-read hello {run}"
+expect: screen secure_message_sent within 20s
+visitor: close engagement screen
+expect: screen main
+operator: accept within 60s
+operator: send "Mark-read reply {run}"
+operator: end
+# Opened and closed at once: still unread. Opened by the app's button, not the deeplink, so the
+# close follows about 2 seconds later; with the deeplink it took the full 6 seconds.
+visitor: start secure_messaging from ui
+expect: screen secure_transcript
+visitor: close engagement screen
+expect: screen main
+# So the transcript opens again. This time the visitor stays.
+visitor: start secure_messaging
+expect: screen secure_transcript
+expect: message from operator "Mark-read reply {run}"
+visitor: wait 8s
+visitor: close engagement screen
+expect: screen main
+# Read now, and nothing pending: the welcome screen.
+visitor: start secure_messaging
+expect: state secure_messaging
+expect: screen secure_messaging
+expect: no error
+visitor: close engagement screen
+expect: screen main
+visitor: deauthenticate
+expect: auth unauthenticated within 30s

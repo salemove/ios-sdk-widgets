@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+# iOS side of the scenario runner: everything scripts/scenario-run needs from the device and the
+# visitor app. The commands, their output and exit codes are the platform contract
+# (platforms/README.md); another platform provides a `driver` with the same commands.
+#
+# Usage: driver info
+#        driver device
+#        driver open-url <device-id> <url>
+#        driver screenshot <device-id> <png-path>
+#        driver record-video <device-id> <video-path>          (records until SIGINT)
+#        driver build-visitor-runner --log-dir <dir>
+#        driver run-visitor-steps <device-id> --runner <handle> --steps <json> --results <json>
+#                                 --log <file> --artifacts <dir> --default-timeout <s> --timeout <s>
+#        driver build-info <worktree>
+#
+# Output: KEY=VALUE lines on stdout. Exit: 0 done, 2 usage, 4 the tool failed (simctl, xcodebuild).
+# `run-visitor-steps` passes xcodebuild's own exit code through; the per-step verdicts are in the
+# results file, written by the XCUITest runner (uitests/).
+#
+# iOS facts: the device is the simulator "Harness iPhone 17" (created by device-prepare), the visitor
+# app is GliaTestApp, visitor steps run as XCUITest through `xcodebuild test-without-building`.
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HARNESS_HOME = os.environ.get("GLIA_HARNESS_HOME") or os.path.expanduser("~/.glia-mobile-loop")
+UITESTS_DIR = os.path.join(HERE, "uitests")
+UITESTS_DD = os.path.join(HARNESS_HOME, "dd", "uitests")
+SIM_NAME = "Harness iPhone 17"  # latest installed iOS; created by lib.sh
+BUNDLE_ID = "com.glia.GliaTestApp"
+URL_SCHEME = "gliatestapp"
+
+EXIT_OK, EXIT_USAGE, EXIT_INFRA = 0, 2, 4
+
+
+def out(**pairs):
+    for key, value in pairs.items():
+        print("%s=%s" % (key, value))
+
+
+def run(args, timeout=None, env=None):
+    try:
+        p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, env=env,
+                           universal_newlines=True)
+        return p.returncode, p.stdout
+    except subprocess.TimeoutExpired as e:
+        text = e.stdout if isinstance(e.stdout, str) else ""
+        return 124, text + "\n[driver] timed out after %ss" % timeout
+    except OSError as e:
+        return 127, str(e)
+
+
+def options(argv, names):
+    """Parses `--name value` pairs; returns (positional, {name: value})."""
+    positional, found, i = [], {}, 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--"):
+            if a[2:] not in names or i + 1 >= len(argv):
+                raise SystemExit(usage("bad option %s" % a))
+            found[a[2:]] = argv[i + 1]
+            i += 2
+        else:
+            positional.append(a)
+            i += 1
+    missing = [n for n in names if n not in found]
+    if missing:
+        raise SystemExit(usage("missing --%s" % missing[0]))
+    return positional, found
+
+
+def usage(msg):
+    print("driver: error: %s" % msg, file=sys.stderr)
+    return EXIT_USAGE
+
+
+def cmd_info(argv):
+    out(PLATFORM="ios", DEVICE_KIND="simulator", DEVICE_NAME=SIM_NAME, URL_SCHEME=URL_SCHEME, VISITOR_DRIVER="XCUITest",
+        APP_NAME="GliaTestApp")
+    return EXIT_OK
+
+
+def cmd_device(argv):
+    code, text = run(["xcrun", "simctl", "list", "devices", "-j"])
+    if code != 0:
+        print("driver: error: xcrun simctl list failed", file=sys.stderr)
+        return EXIT_INFRA
+    udid = state = version = pid = ""
+    for runtime, devices in json.loads(text).get("devices", {}).items():
+        for d in devices:
+            if d.get("name") == SIM_NAME and d.get("isAvailable", True):
+                udid, state = d["udid"], d.get("state", "")
+                version = runtime.rsplit("iOS-", 1)[-1].replace("-", ".")
+    if udid and state == "Booted":
+        _, text = run(["xcrun", "simctl", "spawn", udid, "launchctl", "list"])
+        for line in text.splitlines():
+            if "UIKitApplication:%s" % BUNDLE_ID in line:
+                pid = line.split("\t")[0]
+    out(ID=udid, STATE="ready" if state == "Booted" else (state or "missing"), APP_PID=pid, OS="iOS " + version if version else "")
+    return EXIT_OK
+
+
+def cmd_open_url(argv):
+    if len(argv) != 2:
+        return usage("open-url <device-id> <url>")
+    code, text = run(["xcrun", "simctl", "openurl", argv[0], argv[1]], timeout=30)
+    if code != 0:
+        # The URL can carry a token: report the tool's message without echoing the command.
+        last = text.strip().splitlines()[-1] if text.strip() else "exit %d" % code
+        out(REASON="simctl openurl failed: " + last.replace(argv[1], "<url>"))
+        return EXIT_INFRA
+    return EXIT_OK
+
+
+def cmd_screenshot(argv):
+    if len(argv) != 2:
+        return usage("screenshot <device-id> <png-path>")
+    code, _ = run(["xcrun", "simctl", "io", argv[0], "screenshot", argv[1]], timeout=30)
+    return EXIT_OK if code == 0 and os.path.isfile(argv[1]) else EXIT_INFRA
+
+
+def cmd_record_video(argv):
+    if len(argv) != 2:
+        return usage("record-video <device-id> <video-path>")
+    os.execvp("xcrun", ["xcrun", "simctl", "io", argv[0], "recordVideo", "--codec=h264", "--force", argv[1]])
+
+
+def newest_xctestrun():
+    products = os.path.join(UITESTS_DD, "Build", "Products")
+    if not os.path.isdir(products):
+        return None
+    runs = sorted((os.path.join(products, f) for f in os.listdir(products) if f.endswith(".xctestrun")), key=os.path.getmtime)
+    return runs[-1] if runs else None
+
+
+def cmd_build_visitor_runner(argv):
+    _, opts = options(argv, ["log-dir"])
+    sources = [os.path.join(dp, f) for dp, _, fs in os.walk(UITESTS_DIR) for f in fs
+               if f.endswith((".swift", ".pbxproj", ".xcscheme"))]
+    newest_source = max(os.path.getmtime(f) for f in sources)
+    current = newest_xctestrun()
+    if current and os.path.getmtime(current) >= newest_source:
+        out(RUNNER=current)
+        return EXIT_OK
+    import time
+    os.makedirs(opts["log-dir"], exist_ok=True)
+    log = os.path.join(opts["log-dir"], "uitests-build-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
+    code, text = run(["xcodebuild", "build-for-testing", "-project", os.path.join(UITESTS_DIR, "HarnessUITests.xcodeproj"),
+                      "-scheme", "HarnessUITests", "-destination", "generic/platform=iOS Simulator",
+                      "-derivedDataPath", UITESTS_DD, "-scmProvider", "system"], timeout=900)
+    with open(log, "w") as f:
+        f.write(text)
+    current = newest_xctestrun()
+    out(LOG=log)
+    if code != 0 or not current:
+        return EXIT_INFRA
+    out(RUNNER=current)
+    return EXIT_OK
+
+
+def cmd_run_visitor_steps(argv):
+    positional, opts = options(argv, ["runner", "steps", "results", "log", "artifacts", "default-timeout", "timeout"])
+    if len(positional) != 1:
+        return usage("run-visitor-steps <device-id> ...")
+    with open(opts["steps"]) as f:
+        steps = f.read()
+    os.makedirs(opts["artifacts"], exist_ok=True)
+    env = dict(os.environ)
+    env.update({"TEST_RUNNER_HARNESS_STEPS": steps,
+                "TEST_RUNNER_HARNESS_RESULT_FILE": opts["results"],
+                "TEST_RUNNER_HARNESS_DEFAULT_TIMEOUT": opts["default-timeout"]})
+    code, text = run(["xcodebuild", "test-without-building", "-xctestrun", opts["runner"],
+                      "-destination", "platform=iOS Simulator,id=%s" % positional[0],
+                      "-only-testing:HarnessUITests/Segments/testRunSteps",
+                      "-parallel-testing-enabled", "NO",
+                      "-resultBundlePath", os.path.join(opts["artifacts"], "result.xcresult")],
+                     timeout=float(opts["timeout"]), env=env)
+    with open(opts["log"], "w") as f:
+        f.write(text)
+    if code != 0:
+        errors = [l.strip() for l in text.splitlines() if re.search(r"error:|Testing failed|Early unexpected exit", l)]
+        out(REASON=(errors[0] if errors else "xcodebuild exit %d" % code)[:300])
+    return code
+
+
+def cmd_build_info(argv):
+    if len(argv) != 1:
+        return usage("build-info <worktree>")
+    core = "?"
+    try:
+        with open(os.path.join(argv[0], "WidgetsDependencies", "Package.swift")) as f:
+            found = re.search(r"ios-bundle/releases/download/([0-9.]+)/GliaCoreSDK", f.read())
+        core = found.group(1) if found else "local checkout"
+    except OSError:
+        pass
+    out(CORE=core)
+    return EXIT_OK
+
+
+COMMANDS = {"info": cmd_info, "device": cmd_device, "open-url": cmd_open_url, "screenshot": cmd_screenshot,
+            "record-video": cmd_record_video, "build-visitor-runner": cmd_build_visitor_runner,
+            "run-visitor-steps": cmd_run_visitor_steps, "build-info": cmd_build_info}
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        sys.exit(usage("command required: " + ", ".join(sorted(COMMANDS))))
+    sys.exit(COMMANDS[sys.argv[1]](sys.argv[2:]))

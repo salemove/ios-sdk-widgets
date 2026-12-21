@@ -2,7 +2,7 @@
 # Regenerates HarnessUITests.xcodeproj (checked in) from the sources in HarnessUITests/.
 # Needs the `xcodeproj` gem only when regenerating; building needs plain xcodebuild.
 #
-#   ruby uitests/generate-project.rb
+#   ruby platforms/ios/uitests/generate-project.rb
 #
 # One target: a UI test bundle with no target application. Tests drive GliaTestApp by bundle
 # id (XCUIApplication(bundleIdentifier:)), so no host app is built or installed besides the

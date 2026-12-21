@@ -1,10 +1,12 @@
-# audio-connected: DRAFT, UNVERIFIED (phase 7). Never run against a live operator.
-# Visitor starts an audio call, operator accepts, the call reaches "connected", operator ends.
-# Open points: the hub may ask the operator Chrome for microphone access (allow it once in the
-# harness profile); `accept audio` asserts the request's media type with UNVERIFIED wording
-# (drop "audio" if it fails on that alone); simulator media is fake, so only state + UI are checked.
+# audio-connected: visitor starts an audio call, operator accepts, the call reaches "connected",
+# sound from the visitor reaches the operator, operator ends.
+# `expect-visitor-audio` plays a two-second tone on the Mac's speakers: the simulator hears it
+# through the Mac's microphone, and the step checks that the visitor's audio stream in the operator's
+# browser gets louder. It needs speakers, not headphones; it unmutes the Mac for the tone and
+# restores the mute. The other direction (operator to visitor) is not checked.
+# Verified 2026-12-18: 3 live passes in a row; shown failing: 20261218-170459-audio-tone-silent-step8; screenshots reviewed by the owner.
 title: Audio call reaches connected; the operator ends it
-status: unverified
+status: verified
 
 visitor: start audio
 visitor: tap alert positive if shown within 8s
@@ -12,5 +14,7 @@ expect: state queued
 operator: accept audio within 60s
 expect: state engaged_audio within 45s
 expect: screen call
+expect: call connected within 45s
+operator: expect-visitor-audio within 30s
 operator: end
 expect: state ended

@@ -1,0 +1,46 @@
+# secure-messaging-leave-dialog: a secure conversation is pending and the visitor starts a chat
+# -> the transcript opens with the Leave Current Conversation dialog. "Stay" keeps the visitor
+# in the transcript; "Leave" replaces it with the chat, which starts queueing.
+# Needs GLIA_HARNESS_JWT_SCRIPT (env-check --need jwt).
+# Rule: Glia.startRootCoordinator, case (pending, not messaging).
+# The steps after the queue check only clean up for the next run (see secure-messaging-basic).
+# Verified 2026-12-18: 3 live passes in a row; shown failing: 20261218-183734-secure-messaging-leave-dialog-negative-step8; screenshots reviewed by the owner.
+title: Pending secure conversation: starting a chat asks to leave the conversation
+status: verified
+
+visitor: authenticate
+expect: auth authenticated within 30s
+visitor: start secure_messaging
+expect: screen secure_messaging
+visitor: send secure message "Leave hello {run}"
+expect: screen secure_message_sent within 20s
+visitor: close engagement screen
+expect: screen main
+# Stay. In this dialog the SDK gives "Stay" the identifier alert_positive_button and "Leave"
+# alert_negative_button (AlertViewController+Confirmation.swift), the reverse of what the words
+# suggest.
+visitor: start chat
+expect: alert leave_conversation
+visitor: tap alert positive
+expect: screen secure_transcript
+expect: message from visitor "Leave hello {run}"
+expect: state secure_messaging
+visitor: close engagement screen
+expect: screen main
+# Leave.
+visitor: start chat
+expect: alert leave_conversation
+visitor: tap alert negative
+expect: state queued or engaged_chat within 30s
+expect: no error
+visitor: end engagement
+expect: screen main
+operator: accept within 60s
+operator: end
+visitor: start secure_messaging
+expect: screen secure_transcript
+visitor: wait 8s
+visitor: close engagement screen
+expect: screen main
+visitor: deauthenticate
+expect: auth unauthenticated within 30s

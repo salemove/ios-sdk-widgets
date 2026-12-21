@@ -1,9 +1,8 @@
-# chat-visitor-ends: DRAFT, UNVERIFIED (phase 7). Never run against a live operator.
-# The visitor ends the chat from the chat header (End -> confirm); the operator sees it ended.
-# Open points: `operator: expect-engagement-ended` uses UNVERIFIED selectors; a survey may follow
-# on the visitor side (dismissed if shown).
+# chat-visitor-ends: the visitor ends the chat from the chat header (End -> confirm); the operator
+# sees it ended. A survey may follow on the visitor side (dismissed if shown).
+# Verified 2026-12-17: 3 live passes in a row; shown failing: 20261217-154604-chat-visitor-ends-negative-step8; screenshots reviewed by the owner.
 title: Visitor ends the chat from the UI
-status: unverified
+status: verified
 
 visitor: start chat
 visitor: tap alert positive if shown within 8s
