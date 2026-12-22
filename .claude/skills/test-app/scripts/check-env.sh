@@ -78,6 +78,16 @@ check_tools() {
     row recommended ok AXe "$about" "not pinned: run brew pin axe"
   fi
 
+  # The fallback when AXe is missing. Claude Code starts it from .mcp.json with npx.
+  about="reads and taps the screen without AXe"
+  if ! grep -q '"mobile-mcp"' .mcp.json 2>/dev/null; then
+    row recommended missing mobile-mcp "$about" "Not in .mcp.json. Run /setup, iOS Simulator."
+  elif ! command -v npx >/dev/null 2>&1; then
+    row recommended missing mobile-mcp "$about" "Needs Node.js for npx. Run /setup, iOS Simulator."
+  else
+    row recommended ok mobile-mcp "$about"
+  fi
+
   about="fetches large files the repo keeps in LFS"
   if git lfs version >/dev/null 2>&1; then
     row required ok git-lfs "$about"
