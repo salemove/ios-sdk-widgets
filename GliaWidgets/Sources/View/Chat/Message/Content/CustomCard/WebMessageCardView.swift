@@ -39,6 +39,57 @@ private extension String {
     """
 }
 
+extension WebMessageCardView {
+    /// Reports visitor input to the native side from an isolated content world,
+    /// where card script can neither see the message handler nor patch the detection.
+    ///
+    /// `isTrusted` alone is not enough for clicks: `label.click()` makes WebKit send a trusted click
+    /// to the labelled control. Clicks still have to count, because assistive technologies can activate
+    /// an element with nothing but a click. A click caused by script is dispatched while that script runs,
+    /// and microtasks wait until no script is running. So a microtask queued by one listener
+    /// is done before the next listener only when the click came from the browser.
+    enum InputDetector {
+        static let world = "gliaCustomCardInputDetector"
+        static let messageName = "gliaCardInput"
+        /// One tap or key press ends with a click, which must not count as a second input.
+        static let followUpClickInterval = 500
+        static let script = """
+            window.gliaCardInput = (function () {
+                var lastInputTime = null;
+                var isScriptRunning = true;
+                function isFollowUpClick(event) {
+                    return lastInputTime !== null && event.timeStamp - lastInputTime < \(followUpClickInterval);
+                }
+                function isInput(event) {
+                    switch (event.type) {
+                    case 'pointerup': return true;
+                    case 'keydown': return event.key === 'Enter' && !event.repeat;
+                    // Dropdown choice. A `change` event would come after the card's own `input` handlers.
+                    case 'input': return !!event.target && event.target.tagName === 'SELECT';
+                    case 'click': return !isScriptRunning && !isFollowUpClick(event);
+                    default: return false;
+                    }
+                }
+                return {
+                    detectRunningScript: function () {
+                        isScriptRunning = true;
+                        Promise.resolve().then(function () { isScriptRunning = false; });
+                    },
+                    handle: function (event) {
+                        if (!event.isTrusted || !isInput(event)) { return; }
+                        lastInputTime = event.timeStamp;
+                        window.webkit.messageHandlers.\(messageName).postMessage(event.type);
+                    }
+                };
+            })();
+            window.addEventListener('click', window.gliaCardInput.detectRunningScript, true);
+            ['pointerup', 'keydown', 'input', 'click'].forEach(function (type) {
+                window.addEventListener(type, window.gliaCardInput.handle, true);
+            });
+        """
+    }
+}
+
 protocol WebMessageCardViewDelegate: AnyObject {
     func viewDidUpdateHeight(
         _ view: WebMessageCardView,
@@ -69,8 +120,9 @@ final class WebMessageCardView: UIView {
         case cardOption
     }
 
-    private lazy var webView: WKWebView = {
+    private(set) lazy var webView: WKWebView = {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         // Matches the iOS default; keeps `window.open` inert if a `uiDelegate` is ever added.
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         // Isolated world keeps card script from removing or patching the guard.
@@ -81,6 +133,14 @@ final class WebMessageCardView: UIView {
             in: WKContentWorld.world(name: .linkClickGuardWorld)
         )
         config.userContentController.addUserScript(linkClickGuard)
+        let inputDetectorWorld = WKContentWorld.world(name: InputDetector.world)
+        let inputDetector = WKUserScript(
+            source: InputDetector.script,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: inputDetectorWorld
+        )
+        config.userContentController.addUserScript(inputDetector)
         // Script used to disable zooming HTML content
         let zoomingScript = WKUserScript(
             source: .disableZooming,
@@ -92,18 +152,25 @@ final class WebMessageCardView: UIView {
         let responseOptionScript = WKUserScript(
             source: .responseOptionScript,
             injectionTime: .atDocumentEnd,
-            forMainFrameOnly: false
+            forMainFrameOnly: true
         )
         // Script is used to handle JS mobile actions (string-based url-schemes)
         let mobileOptionScript = WKUserScript(
             source: .mobileOptionScript,
             injectionTime: .atDocumentEnd,
-            forMainFrameOnly: false
+            forMainFrameOnly: true
         )
 
         config.userContentController.addUserScript(responseOptionScript)
         config.userContentController.addUserScript(mobileOptionScript)
-        config.userContentController.add(self, name: .gliaDomain)
+        // `WKUserContentController` retains its handlers.
+        let messageHandler = WeakScriptMessageHandler(self)
+        config.userContentController.add(messageHandler, name: .gliaDomain)
+        config.userContentController.add(
+            messageHandler,
+            contentWorld: inputDetectorWorld,
+            name: InputDetector.messageName
+        )
         return WKWebView(
             frame: .zero,
             configuration: config
@@ -111,20 +178,27 @@ final class WebMessageCardView: UIView {
     }()
 
     private let policyProvider: WKNavigationPolicyProvider
+    private let contentPolicy: ContentPolicy
     private let message: MessageRenderer.Message
     private let metadata: HtmlMetadata
+    private let environment: Environment
+    private var inputGate = InputGate()
     private var heightConstraint: NSLayoutConstraint?
 
-    var delegate: WebMessageCardViewDelegate?
+    weak var delegate: WebMessageCardViewDelegate?
 
     init(
         policyProvider: WKNavigationPolicyProvider,
+        contentPolicy: ContentPolicy,
         message: MessageRenderer.Message,
-        metadata: HtmlMetadata
+        metadata: HtmlMetadata,
+        environment: Environment
     ) {
         self.policyProvider = policyProvider
+        self.contentPolicy = contentPolicy
         self.message = message
         self.metadata = metadata
+        self.environment = environment
         super.init(frame: .zero)
         setup()
         layout()
@@ -160,7 +234,23 @@ private extension WebMessageCardView {
     }
 
     func loadWebView() {
-        webView.loadHTMLString(metadata.html, baseURL: nil)
+        webView.loadHTMLString(contentPolicy.applied(to: metadata.html), baseURL: nil)
+    }
+
+    func handleBridgeCall(_ body: String) {
+        let components = body.components(separatedBy: String.separator)
+
+        guard
+            let actionType = ActionType(rawValue: components.count),
+            inputGate.allowsCall(at: environment.uptime())
+        else { return }
+
+        switch actionType {
+        case .mobileAction:
+            handleMobileAction(components)
+        case .cardOption:
+            handleResponseOption(components)
+        }
     }
 
     func handleMobileAction(_ components: [String]) {
@@ -196,21 +286,37 @@ extension WebMessageCardView: WKScriptMessageHandler {
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
+        // Frames can reach the handler directly, even though the bridge functions are not injected into them.
+        // A card with disabled interaction can still hold keyboard focus.
         guard
-            message.name == .gliaDomain,
+            message.frameInfo.isMainFrame,
+            isUserInteractionEnabled,
             let body = message.body as? String
         else { return }
 
-        let components = body.components(separatedBy: String.separator)
-
-        guard let actionType = ActionType(rawValue: components.count) else { return }
-
-        switch actionType {
-        case .mobileAction:
-            handleMobileAction(components)
-        case .cardOption:
-            handleResponseOption(components)
+        switch message.name {
+        case .gliaDomain:
+            handleBridgeCall(body)
+        case InputDetector.messageName:
+            inputGate.registerInput(at: environment.uptime())
+        default:
+            break
         }
+    }
+}
+
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var handler: WKScriptMessageHandler?
+
+    init(_ handler: WKScriptMessageHandler) {
+        self.handler = handler
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        handler?.userContentController(userContentController, didReceive: message)
     }
 }
 

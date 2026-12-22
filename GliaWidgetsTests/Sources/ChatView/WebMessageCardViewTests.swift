@@ -12,22 +12,14 @@ final class WebMessageCardViewTests: XCTestCase {
     override static func setUp() {
         super.setUp()
         let warmedUp = XCTestExpectation(description: "WebKit warmed up")
-        let delegate = DelegateMock()
-        delegate.onMobileAction = { action in
-            if action == "warm-up" { warmedUp.fulfill() }
-        }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
-        let view = WebMessageCardView(
-            policyProvider: .customResponseCard,
-            message: .init(chatMessage: .mock()),
-            metadata: .init(html: "<html><body><script>window.onload = function () { callMobileAction('warm-up'); };</script></body></html>")
+        let page = CardPage(
+            html: "<html><body><script>window.onload = function () { report('warm-up'); };</script></body></html>",
+            window: window
         )
-        view.delegate = delegate
-        view.frame = window.bounds
-        window.addSubview(view)
-        view.startLoading()
+        page.onReport = { _ in warmedUp.fulfill() }
+        page.view.startLoading()
         _ = XCTWaiter.wait(for: [warmedUp], timeout: 60)
-        withExtendedLifetime((window, delegate)) {}
     }
 
     override func setUp() {
@@ -88,27 +80,56 @@ final class WebMessageCardViewTests: XCTestCase {
     }
 
     func test_iframeDoesNotSelectURL() {
-        assertNavigationDoesNotSelectURL(
-            body: #"<iframe src="https://mock.mock"></iframe>"#,
-            onLoad: ""
-        )
-    }
-
-    func test_scriptClickOnMobileActionButtonCallsMobileAction() {
-        let mobileActionCalled = expectation(description: "Mobile action called")
-        delegate.onMobileAction = { action in
-            XCTAssertEqual(action, "mock-action")
-            mobileActionCalled.fulfill()
+        // The content policy blocks the frame before it becomes a navigation.
+        // `WKNavigationPolicyProviderTests` covers the navigation policy for frames.
+        let frameBlocked = expectation(description: "Frame blocked by the content policy")
+        delegate.onSelectURL = { url in
+            XCTFail("Unexpected URL selection: \(url)")
         }
 
         startLoading(html: """
             <html><body>
-            <button id="button" onclick="callMobileAction('mock-action')">button</button>
-            <script>window.onload = function () { document.getElementById('button').click(); };</script>
+            <script>
+                document.addEventListener('securitypolicyviolation', function (event) {
+                    report(event.effectiveDirective);
+                });
+            </script>
+            <iframe src="https://mock.mock"></iframe>
             </body></html>
-        """)
+        """, onReport: { report in
+            XCTAssertEqual(report, "frame-src")
+            frameBlocked.fulfill()
+        })
 
-        wait(for: [mobileActionCalled], timeout: Self.webViewTimeout)
+        wait(for: [frameBlocked], timeout: Self.webViewTimeout)
+    }
+
+    func test_cardUsesNonPersistentDataStore() {
+        let page = CardPage(html: "", window: window)
+
+        XCTAssertFalse(page.view.webView.configuration.websiteDataStore.isPersistent)
+    }
+
+    func test_cardIsReleasedWhenRemoved() {
+        weak var view: WebMessageCardView?
+        autoreleasepool {
+            let card = WebMessageCardView(
+                policyProvider: .customResponseCard,
+                contentPolicy: .init(allowedHosts: []),
+                message: .init(chatMessage: .mock()),
+                metadata: .init(html: ""),
+                environment: .mock()
+            )
+            window.addSubview(card)
+            card.startLoading()
+            view = card
+            card.removeFromSuperview()
+        }
+        let released = expectation(
+            for: NSPredicate { _, _ in view == nil },
+            evaluatedWith: nil
+        )
+        wait(for: [released], timeout: Self.webViewTimeout)
     }
 }
 
@@ -117,7 +138,7 @@ private extension WebMessageCardViewTests {
     /// Every wait below ends as soon as its expectation is fulfilled, so a generous timeout costs nothing.
     static let webViewTimeout: TimeInterval = 10
     static let mockHost = "mock.mock"
-    static let defaultPreventedAction = "defaultPrevented:"
+    static let defaultPreventedReport = "defaultPrevented:"
 
     /// The link click guard runs on `window` in the capture phase, so a page listener
     /// on `document` observes `defaultPrevented` after the guard has made its decision.
@@ -128,11 +149,6 @@ private extension WebMessageCardViewTests {
         line: UInt = #line
     ) {
         let clickObserved = expectation(description: "Click observed by page script")
-        delegate.onMobileAction = { action in
-            guard action.hasPrefix(Self.defaultPreventedAction) else { return }
-            XCTAssertEqual(action, Self.defaultPreventedAction + "true", file: file, line: line)
-            clickObserved.fulfill()
-        }
         delegate.onSelectURL = { url in
             XCTFail("Unexpected URL selection: \(url)", file: file, line: line)
         }
@@ -143,13 +159,16 @@ private extension WebMessageCardViewTests {
             <script>
                 window.onload = function () {
                     document.addEventListener('click', function (event) {
-                        callMobileAction('\(Self.defaultPreventedAction)' + event.defaultPrevented);
+                        report('\(Self.defaultPreventedReport)' + event.defaultPrevented);
                     }, true);
                     \(click)
                 };
             </script>
             </body></html>
-        """)
+        """, onReport: { report in
+            XCTAssertEqual(report, Self.defaultPreventedReport + "true", file: file, line: line)
+            clickObserved.fulfill()
+        })
 
         wait(for: [clickObserved], timeout: Self.webViewTimeout)
     }
@@ -190,17 +209,13 @@ private extension WebMessageCardViewTests {
 
     func startLoading(
         html: String,
-        policyProvider: WKNavigationPolicyProvider = .customResponseCard
+        policyProvider: WKNavigationPolicyProvider = .customResponseCard,
+        onReport: @escaping (String) -> Void = { _ in }
     ) {
-        let view = WebMessageCardView(
-            policyProvider: policyProvider,
-            message: .init(chatMessage: .mock()),
-            metadata: .init(html: html)
-        )
-        view.delegate = delegate
-        view.frame = window.bounds
-        window.addSubview(view)
-        view.startLoading()
+        let page = CardPage(html: html, window: window, policyProvider: policyProvider)
+        page.view.delegate = delegate
+        page.onReport = onReport
+        page.view.startLoading()
     }
 }
 
@@ -226,5 +241,53 @@ private final class DelegateMock: WebMessageCardViewDelegate {
 
     func didSelectURL(_ view: WebMessageCardView, url: URL) {
         onSelectURL(url)
+    }
+}
+
+/// Card in a window whose page scripts can call `report(text)`.
+///
+/// The bridge ignores calls without visitor input, so page scripts report test results here instead.
+final class CardPage: NSObject, WKScriptMessageHandler {
+    private static let reportHandlerName = "testReport"
+
+    let view: WebMessageCardView
+    var onReport: (String) -> Void = { _ in }
+
+    init(
+        html: String,
+        window: UIWindow,
+        policyProvider: WKNavigationPolicyProvider = .customResponseCard,
+        allowedHosts: [String] = [],
+        environment: WebMessageCardView.Environment = .mock()
+    ) {
+        view = WebMessageCardView(
+            policyProvider: policyProvider,
+            contentPolicy: .init(allowedHosts: allowedHosts),
+            message: .init(chatMessage: .mock()),
+            metadata: .init(html: html),
+            environment: environment
+        )
+        super.init()
+        let userContentController = view.webView.configuration.userContentController
+        userContentController.add(self, name: Self.reportHandlerName)
+        userContentController.addUserScript(WKUserScript(
+            source: """
+                function report(text) {
+                    window.webkit.messageHandlers.\(Self.reportHandlerName).postMessage(String(text));
+                }
+            """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        ))
+        view.frame = window.bounds
+        window.addSubview(view)
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        guard let text = message.body as? String else { return }
+        onReport(text)
     }
 }

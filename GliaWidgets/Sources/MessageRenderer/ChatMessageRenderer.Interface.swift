@@ -14,6 +14,9 @@ public struct MessageRenderer {
     public var shouldShowCard: (Message) -> Bool
 
     /// Void closure that receives selected string-based mobile action.
+    ///
+    /// - Warning: The action string comes from the card HTML, so treat it as untrusted input.
+    ///   Compare it with the actions you expect, and never open it as a URL or run it unchecked.
     public var callMobileActionHandler: (String) -> Void
 
     /// - Parameters:
@@ -22,6 +25,7 @@ public struct MessageRenderer {
     ///   - shouldShowCard: Closure returning boolean value indicating the custom card view should 
     ///     be shown when the card is interactable and option is selected.
     ///   - callMobileActionHandler: Void closure that receives selected string-based mobile action.
+    ///     The string comes from the card HTML, so treat it as untrusted input.
     ///
     public init(
         render: @escaping (Message) -> UIView?,

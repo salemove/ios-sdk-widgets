@@ -543,6 +543,9 @@
 		84EF48D02E706A13001973EB /* MediaPickerController.Environment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EF48CF2E706A13001973EB /* MediaPickerController.Environment.swift */; };
 		84EFB05B28AA90220005E270 /* CustomCardContainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EFB05A28AA90220005E270 /* CustomCardContainerView.swift */; };
 		84EFB05D28AA992D0005E270 /* WebMessageCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84EFB05C28AA992D0005E270 /* WebMessageCardView.swift */; };
+		A10FE26447EB4097893D552A /* WebMessageCardView.InputGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4FF1993DD65A2DA6A750389 /* WebMessageCardView.InputGate.swift */; };
+		2A49D793DA06DE73E851B8CF /* WebMessageCardView.ContentPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47FA1F8515CD3B72CE010B29 /* WebMessageCardView.ContentPolicy.swift */; };
+		238CE1271CD4BA5FA15346B4 /* WebMessageCardView.Environment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60DC0766BDA38E431CDC6DBB /* WebMessageCardView.Environment.swift */; };
 		8C2F40060ED89814201E9FF9 /* QueuePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F70C4E2F27B7E1001E4C58 /* QueuePickerView.swift */; };
 		8FCD5E2F3898411A989939AF /* SessionDeeplinkHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A72D963DE9830FDE3CD4AAB /* SessionDeeplinkHandler.swift */; };
 		9A0B7D1727DA6B74006D8637 /* Interactor.Mock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0B7D1627DA6B74006D8637 /* Interactor.Mock.swift */; };
@@ -1102,6 +1105,8 @@
 		C890D9B4569DD9AC30619C5D /* SensitiveDataView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9882B487A64496EE362450F /* SensitiveDataView.swift */; };
 		C8C10F90014334A8D791A557 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B8873FE957A36C4FC8897901 /* Foundation.framework */; };
 		C971476A7D6F0461EC00A6AC /* WebMessageCardViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A5C25740908B489D73316FD /* WebMessageCardViewTests.swift */; };
+		D0B86CD19110953C96C0CFEB /* WebMessageCardViewInputGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 571F04DC73F1CA9EAF9E65E8 /* WebMessageCardViewInputGateTests.swift */; };
+		80C32D6C1E76119FAD85ADB6 /* WebMessageCardViewContentPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017E9E76BB2BC3B785AC4F93 /* WebMessageCardViewContentPolicyTests.swift */; };
 		CA3733618BCA0D8D0471D517 /* HarnessMarkersWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7B6ED10289138A2B27F345 /* HarnessMarkersWindow.swift */; };
 		CE081B3AF3E5E2566E9F6CD7 /* SessionDeeplinkHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53DC3A86B8DFF05AAB8837DC /* SessionDeeplinkHandlerTests.swift */; };
 		CF70DAB5F93997BFC9969FC7 /* HarnessEngagementState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52E63C7A7D6F596C082C255 /* HarnessEngagementState.swift */; };
@@ -1728,6 +1733,9 @@
 		84EF48CF2E706A13001973EB /* MediaPickerController.Environment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPickerController.Environment.swift; sourceTree = "<group>"; };
 		84EFB05A28AA90220005E270 /* CustomCardContainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomCardContainerView.swift; sourceTree = "<group>"; };
 		84EFB05C28AA992D0005E270 /* WebMessageCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMessageCardView.swift; sourceTree = "<group>"; };
+		F4FF1993DD65A2DA6A750389 /* WebMessageCardView.InputGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMessageCardView.InputGate.swift; sourceTree = "<group>"; };
+		47FA1F8515CD3B72CE010B29 /* WebMessageCardView.ContentPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMessageCardView.ContentPolicy.swift; sourceTree = "<group>"; };
+		60DC0766BDA38E431CDC6DBB /* WebMessageCardView.Environment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebMessageCardView.Environment.swift; sourceTree = "<group>"; };
 		8FB24FB5E6905B201A2811F1 /* TranscriptModelTests+FileUploadAvailability.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "TranscriptModelTests+FileUploadAvailability.swift"; sourceTree = "<group>"; };
 		99261211A139825B4E9F80FF /* DeeplinksServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DeeplinksServiceTests.swift; sourceTree = "<group>"; };
 		9A0B7D1627DA6B74006D8637 /* Interactor.Mock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Interactor.Mock.swift; sourceTree = "<group>"; };
@@ -1772,6 +1780,8 @@
 		9A3E1DA127BA7D00005634EB /* FileSystemStorage.Environment.Failing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSystemStorage.Environment.Failing.swift; sourceTree = "<group>"; };
 		9A41B66927E2439000CF9F69 /* Call.Mock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Call.Mock.swift; sourceTree = "<group>"; };
 		9A5C25740908B489D73316FD /* WebMessageCardViewTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebMessageCardViewTests.swift; sourceTree = "<group>"; };
+		571F04DC73F1CA9EAF9E65E8 /* WebMessageCardViewInputGateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebMessageCardViewInputGateTests.swift; sourceTree = "<group>"; };
+		017E9E76BB2BC3B785AC4F93 /* WebMessageCardViewContentPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebMessageCardViewContentPolicyTests.swift; sourceTree = "<group>"; };
 		9A8130B427D7563000220BBD /* LocalFile.Environment.Interface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalFile.Environment.Interface.swift; sourceTree = "<group>"; };
 		9A8130B627D7578500220BBD /* LocalFile.Environment.Mock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalFile.Environment.Mock.swift; sourceTree = "<group>"; };
 		9A8130B827D757F900220BBD /* LocalFile.Mock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalFile.Mock.swift; sourceTree = "<group>"; };
@@ -4630,6 +4640,8 @@
 				1AD024C838B9FA09DD4883A7 /* ChatViewOlderHistoryTests.swift */,
 				848570502BEE3CCC00CEBCC5 /* ChatStyle.Mock.swift */,
 				9A5C25740908B489D73316FD /* WebMessageCardViewTests.swift */,
+				571F04DC73F1CA9EAF9E65E8 /* WebMessageCardViewInputGateTests.swift */,
+				017E9E76BB2BC3B785AC4F93 /* WebMessageCardViewContentPolicyTests.swift */,
 				3AE9CF081A77A19661B86392 /* ChatViewMessageAccessibilityTests.swift */,
 			);
 			path = ChatView;
@@ -4845,6 +4857,9 @@
 				84EFB05A28AA90220005E270 /* CustomCardContainerView.swift */,
 				C0D6CA302C19A29700D4709B /* CustomCardContainerView.Environment.swift */,
 				84EFB05C28AA992D0005E270 /* WebMessageCardView.swift */,
+				F4FF1993DD65A2DA6A750389 /* WebMessageCardView.InputGate.swift */,
+				47FA1F8515CD3B72CE010B29 /* WebMessageCardView.ContentPolicy.swift */,
+				60DC0766BDA38E431CDC6DBB /* WebMessageCardView.Environment.swift */,
 			);
 			path = CustomCard;
 			sourceTree = "<group>";
@@ -6612,6 +6627,9 @@
 				C09047682B7E23EC003C437C /* ChatFileDownloadErrorStateStyle.RemoteConfig.swift in Sources */,
 				75CF8D6129B3F1E400CB1524 /* Configuration.Mock.swift in Sources */,
 				84EFB05D28AA992D0005E270 /* WebMessageCardView.swift in Sources */,
+				A10FE26447EB4097893D552A /* WebMessageCardView.InputGate.swift in Sources */,
+				2A49D793DA06DE73E851B8CF /* WebMessageCardView.ContentPolicy.swift in Sources */,
+				238CE1271CD4BA5FA15346B4 /* WebMessageCardView.Environment.swift in Sources */,
 				315BAB1E29ADFED800FF284B /* ConfirmationStyle.CheckMessagesButtonStyle.swift in Sources */,
 				C49A29DB2614A22600819269 /* QuickLookViewModel.swift in Sources */,
 				1A4AD3C4256E7A0C00468BFB /* ThemeFontStyle.swift in Sources */,
@@ -7239,6 +7257,8 @@
 				210150742CC13E8900294BA4 /* QueuesMonitorTests.swift in Sources */,
 				31CCE3E42BCE8F3A00F92535 /* CallVisualizerCoordinatorTests.swift in Sources */,
 				C971476A7D6F0461EC00A6AC /* WebMessageCardViewTests.swift in Sources */,
+				D0B86CD19110953C96C0CFEB /* WebMessageCardViewInputGateTests.swift in Sources */,
+				80C32D6C1E76119FAD85ADB6 /* WebMessageCardViewContentPolicyTests.swift in Sources */,
 				1E4A6D48678E89FC8DD7F7D6 /* GliaTests+ConfigurationFailure.swift in Sources */,
 				18E49DEAF6C0AB05DDE1E3ED /* TranscriptModelTests+FileUploadAvailability.swift in Sources */,
 				0A44451391E8ACA844ED352E /* TestScheduler.swift in Sources */,
