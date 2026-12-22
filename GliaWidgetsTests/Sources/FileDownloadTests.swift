@@ -194,6 +194,8 @@ class FileDownloadTests: XCTestCase {
         XCTAssertEqual(
             writtenUrl,
             URL.mock
+                .appendingPathComponent("GliaWidgets", isDirectory: true)
+                .appendingPathComponent("Attachments", isDirectory: true)
                 .appendingPathComponent("file", isDirectory: true)
                 .appendingPathComponent("evil.png")
         )

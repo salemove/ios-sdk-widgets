@@ -13,7 +13,7 @@ class FileDownloader {
     init(environment: Environment) {
         self.environment = environment
         self.storage = FileSystemStorage(
-            directory: .documents(environment.fileManager),
+            directory: .caches(environment.fileManager),
             environment: .create(with: environment)
         )
     }

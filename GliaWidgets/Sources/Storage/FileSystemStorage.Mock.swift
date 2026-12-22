@@ -1,7 +1,7 @@
 #if DEBUG
 extension FileSystemStorage {
     static func mock(
-        directory: Directory = .documents(.mock),
+        directory: Directory = .caches(.mock),
         expiration: Expiration = .none,
         environment: Environment = .mock()
     ) -> FileSystemStorage {

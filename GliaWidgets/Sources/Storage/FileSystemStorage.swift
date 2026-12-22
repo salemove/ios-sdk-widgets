@@ -2,16 +2,18 @@ import Foundation
 
 class FileSystemStorage: DataStorage {
     enum Directory {
-        case documents(FoundationBased.FileManager)
+        case caches(FoundationBased.FileManager)
 
         var url: URL {
             switch self {
-            case let .documents(fileManager):
+            case let .caches(fileManager):
                 let paths = fileManager.urlsForDirectoryInDomainMask(
-                        .documentDirectory,
+                        .cachesDirectory,
                         .userDomainMask
                 )
                 return paths[0]
+                    .appendingPathComponent("GliaWidgets", isDirectory: true)
+                    .appendingPathComponent("Attachments", isDirectory: true)
             }
         }
     }

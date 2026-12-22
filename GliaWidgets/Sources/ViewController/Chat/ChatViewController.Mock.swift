@@ -242,7 +242,7 @@ extension ChatViewController {
                 environment: .mock()
             ),
             storage: FileSystemStorage.mock(
-                directory: .documents(fileManager),
+                directory: .caches(fileManager),
                 expiration: .none,
                 environment: .mock()
             ),
@@ -258,7 +258,7 @@ extension ChatViewController {
                 environment: .mock()
             ),
             storage: FileSystemStorage.mock(
-                directory: .documents(fileManager),
+                directory: .caches(fileManager),
                 expiration: .none,
                 environment: .mock()
             ),

@@ -63,7 +63,7 @@ class FileUploader {
         self.maximumUploads = maximumUploads
         self.environment = environment
         self.storage = FileSystemStorage(
-            directory: .documents(environment.fileManager),
+            directory: .caches(environment.fileManager),
             environment: .create(with: environment)
         )
         updateLimitReached()
