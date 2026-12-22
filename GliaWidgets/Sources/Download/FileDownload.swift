@@ -41,11 +41,11 @@ class FileDownload {
     let file: ChatEngagementFile
 
     private var storageID: String? {
-        if let fileID = file.id, let fileName = file.name {
-            return "\(fileID)/\(fileName)"
-        } else {
-            return nil
-        }
+        guard
+            let fileID = file.id,
+            let fileName = file.name.flatMap(Self.storageFileName(from:))
+        else { return nil }
+        return "\(fileID)/\(fileName)"
     }
     private let storage: DataStorage
     private let environment: Environment
@@ -80,6 +80,11 @@ class FileDownload {
             return
         }
 
+        guard let storageID, let storageUrl = storage.url(for: storageID) else {
+            state.value = .error(.generic)
+            return
+        }
+
         let fetchFile = Environment.FetchFile.fetchForEngagementFile(
             CoreSdkClient.EngagementFile(url: fileUrl),
             environment: .create(with: environment)
@@ -105,9 +110,8 @@ class FileDownload {
 
         do {
             let fileData = try await fetchFile.startWithFile(engagementFile, progress: onProgress)
-            guard let storageID, let url = storage.url(for: storageID) else { return }
             let file = LocalFile(
-                with: url,
+                with: storageUrl,
                 environment: .create(with: environment)
             )
             await storage.storeInBackground(fileData.data, for: storageID)
@@ -117,6 +121,18 @@ class FileDownload {
         } catch {
             state.value = .error(.generic)
         }
+    }
+}
+
+extension FileDownload {
+    // Attachment names come from remote messages; only the last path component is safe to store.
+    static func storageFileName(from name: String) -> String? {
+        guard
+            let lastComponent = name.split(separator: "/").last.map(String.init),
+            lastComponent != ".",
+            lastComponent != ".."
+        else { return nil }
+        return lastComponent
     }
 }
 
