@@ -3,11 +3,13 @@
 # Then it shows which config keys are set and where, and which Core SDK the build uses.
 # It never prints paths, UDIDs, device names or config values, because the output lands in chat and this repo is public.
 # Usage: check-env.sh [tools|devices|config]. No argument prints every section.
-# Exits 0 when every required row is ok and the Xcode project does not bundle local.env. Other recommended and config rows
+# Exits 0 when every required row is ok and the Xcode project does not bundle local.properties. Other recommended and config rows
 # never change the exit code. devices always exits 0.
 set -u
 
-cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 1
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$(git -C "$here" rev-parse --show-toplevel)" || exit 1
+. "$here/config.sh"
 
 status=0
 see="See README.md, Requirements"
@@ -133,23 +135,15 @@ print(sum(
   fi
 }
 
-# Prints the key's value from local.env. Fails when the key is not there.
-# Callers only test the value, because values can be secrets and the output lands in chat.
-env_file_value() { # key
-  [ -f local.env ] && awk -v k="$1" '
-    index($0, k "=") == 1 { value = substr($0, length(k) + 2); found = 1 }
-    END { if (!found) exit 1; print value }' local.env
-}
-
 config_row() { # state key source needed-when
-  printf '%-11s %-8s %-21s %-10s %s\n' config "$1" "$2" "$3" "$4"
+  printf '%-11s %-8s %-21s %-16s %s\n' config "$1" "$2" "$3" "$4"
 }
 
-# A key in local.env wins, even with an empty value. The environment counts only when the key is not there.
+# A key in local.properties wins, even with an empty value. The environment counts only when the key is not there.
 config() { # key needed-when
   local value
-  if value=$(env_file_value "$1"); then
-    if [ -n "$value" ]; then config_row set "$1" local.env "$2"; else config_row empty "$1" local.env "$2"; fi
+  if value=$(prop "$1"); then
+    if [ -n "$value" ]; then config_row set "$1" local.properties "$2"; else config_row empty "$1" local.properties "$2"; fi
   elif [ -n "${!1:-}" ]; then
     config_row set "$1" env "$2"
   else
@@ -165,9 +159,14 @@ check_config() {
   config GLIA_JWT "authentication and Secure Conversations"
   config GLIA_HUB_URL "only when the agent drives the Hub"
 
+  # The skill read local.env before. It is not read any more, so a leftover file looks like missing config.
+  if [ -f local.env ]; then
+    config_row moved local.env - "no longer read. Move its keys to local.properties, then delete local.env"
+  fi
+
   # Xcode adds a file created in Xcode to the selected target, which would copy the secrets into the app.
-  if grep -q "local\.env" GliaWidgets.xcodeproj/project.pbxproj; then
-    config_row bundled local.env xcodeproj "the Xcode project lists local.env. Remove the reference, keep the file"
+  if grep -q "local\.properties" GliaWidgets.xcodeproj/project.pbxproj; then
+    config_row bundled local.properties xcodeproj "the Xcode project lists local.properties. Remove the reference, keep the file"
     status=1
   fi
 

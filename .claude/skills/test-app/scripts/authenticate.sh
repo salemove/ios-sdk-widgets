@@ -16,16 +16,10 @@ if [ "${1:-}" = --layout ]; then layout=${2:-}; shift 2 || exit 2; fi
 [ $# -eq 1 ] && [ -n "$1" ] || { sed -n 's/^# Usage: /Usage: /p' "$here/authenticate.sh" >&2; exit 2; }
 udid=$1
 
-# A key in local.env wins, even with an empty value. The environment counts only when the key is not there.
-jwt() {
-  if [ -f local.env ] && grep -q "^GLIA_JWT=" local.env; then
-    sed -n 's/^GLIA_JWT=//p' local.env | head -n 1 | tr -d '\r\n'
-  else
-    printenv GLIA_JWT | tr -d '\r\n'
-  fi
-}
+. "$here/config.sh"
+jwt() { value GLIA_JWT | tr -d '\r\n'; }
 
-jwt | grep -q . || { echo "failed: GLIA_JWT is empty or unset. Ask the user to add it to local.env or the environment."; exit 1; }
+jwt | grep -q . || { echo "failed: GLIA_JWT is empty or unset. Ask the user to add it to local.properties or the environment."; exit 1; }
 
 # Only these two reads touch the tree. They print yes or no, or a point.
 has() { axe describe-ui --udid "$udid" 2>/dev/null | python3 -I "$ui" - --has "$1" 2>/dev/null; }

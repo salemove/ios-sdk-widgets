@@ -32,7 +32,7 @@ Ask every question in the main conversation, before the build. Then hand each sc
 
 ## Check the environment first
 
-Before any other step and before the first question, run `.claude/skills/test-app/scripts/check-env.sh` and show the user its table. A missing tool or key changes what you need to ask. It checks Xcode 26 or later and that `xcode-select` points into it, Swift 6.2 or later, an iOS simulator runtime, `python3`, AXe and `git-lfs`, and says in a few words what each one does. It also counts booted simulators, iPhone simulators and connected iPhones. Its config rows show which config keys are set and where (step 2), and which Core SDK the build uses (step 3). It prints only ok, missing, set, empty, unset and counts, never paths, UDIDs, device names or config values, because the output lands in chat. To print one section, pass `tools`, `devices` or `config`. Only no argument, `tools` and `config` set the exit code. A `bundled` row means the Xcode project copies `local.env` into an app. Stop and ask the user to remove the reference in Xcode (Delete, then Remove Reference), because a build would carry the secrets.
+Before any other step and before the first question, run `.claude/skills/test-app/scripts/check-env.sh` and show the user its table. A missing tool or key changes what you need to ask. It checks Xcode 26 or later and that `xcode-select` points into it, Swift 6.2 or later, an iOS simulator runtime, `python3`, AXe and `git-lfs`, and says in a few words what each one does. It also counts booted simulators, iPhone simulators and connected iPhones. Its config rows show which config keys are set and where (step 2), and which Core SDK the build uses (step 3). It prints only ok, missing, set, empty, unset and counts, never paths, UDIDs, device names or config values, because the output lands in chat. To print one section, pass `tools`, `devices` or `config`. Only no argument, `tools` and `config` set the exit code. A `moved` row means a `local.env` from an earlier version of this skill, which is no longer read. Ask the user to move its keys to `local.properties`. A `bundled` row means the Xcode project copies `local.properties` into an app. Stop and ask the user to remove the reference in Xcode (Delete, then Remove Reference), because a build would carry the secrets.
 
 - If required rows are missing, list all of them at once. Guide each fix with `README.md`, "Requirements". Link the README and do not copy its steps. After the user fixes them, run `check-env.sh` again with no argument and show the new table. Go to step 1 only when it exits 0. Do the same after any later fix, a tool install or a config key.
 - Never install anything yourself. Installs need sudo, Homebrew or the App Store, so the user runs them. Run a command for them only after they approve that exact command.
@@ -56,17 +56,17 @@ Every other value becomes `Environment.custom(URL)` (`GliaTestApp/Extensions/Con
 
 ## 2. Check the config
 
-All config lives in `local.env` at the repo root (gitignored, one `KEY=VALUE` per line, no quotes) or in environment variables. Use only these. It keeps setup the same for everyone, avoids hidden state, and keeps environment details out of this public repo.
+All config lives in `local.properties` at the repo root (gitignored) or in environment variables. Use only these. The file is read as Java properties, the same as on Android: one `KEY=value` per line, no quotes, `#` starts a comment line. So the Android Widgets repo's `local.properties` works here too, because a site and a queue do not depend on the platform. It keeps setup the same for everyone, avoids hidden state, and keeps environment details out of this public repo.
 
-The app has no build-time config. It keeps its settings in UserDefaults. `scripts/launch.sh` reads the keys and launches the app with `CONFIGURATION_URL` set to a `gliatestapp://configure` link (`ConfigurationDeeplinkHandler`). The app applies it every time it becomes active (`GliaTestApp.handleProcessEnvironment`), also after a system alert closes. So every launch through `launch.sh` starts from the config, and a changed value needs only a new launch, not a rebuild. It also means a value changed in Settings is lost the next time the app becomes active. `launch.sh --saved` launches without the link, so the saved settings stay (step 10). The values never appear in a tool call or in the output. Never print the full link yourself.
+The app has no build-time config. It keeps its settings in UserDefaults. `scripts/launch.sh` reads the keys and launches the app with `CONFIGURATION_URL` set to a `gliatestapp://configure` link (`ConfigurationDeeplinkHandler`). The app applies it every time it becomes active (`GliaTestApp.handleProcessEnvironment`), also after a system alert closes. So every launch through `launch.sh` starts from the config, and a changed value needs only a new launch, not a rebuild. It also means a value changed in Settings is lost the next time the app becomes active. `launch.sh --saved` launches without the link, so the saved settings stay (step 10). The values never appear in a tool call or in the output. Never print the full link yourself. Without AXe, still launch with `launch.sh`. Do not use mobile-mcp's `mobile_launch_app` with its `environment` argument, because that puts the values in the tool call.
 
-A key in `local.env` wins. `launch.sh` reads the environment variable only when the key is missing from `local.env`. So `GLIA_SITE_ID=... launch.sh ...` changes nothing when `local.env` has `GLIA_SITE_ID`.
+A key in `local.properties` wins. `launch.sh` reads the environment variable only when the key is missing from `local.properties`. So `GLIA_SITE_ID=... launch.sh ...` changes nothing when `local.properties` has `GLIA_SITE_ID`.
 
 - Always needed: `GLIA_SITE_ID`, `GLIA_QUEUE_ID`. Without a queue ID, the app uses the site's default queues, so the test can reach another queue than you think.
 - `GLIA_REGION`: needed for every environment except beta.
 - `GLIA_JWT`: needed for authentication (step 4).
 - `GLIA_HUB_URL` is read by this skill, not by the app. It is the Hub the operator uses for the chosen environment. You need it only when you drive the Hub as operator (step 7).
-- Read the config rows from `check-env.sh`. Each row shows whether a key is `set`, `empty` or `unset`, and its source, `local.env` or `env`. `empty` means the key is in `local.env` with no value. It still wins, so the app gets the empty value.
+- Read the config rows from `check-env.sh`. Each row shows whether a key is `set`, `empty` or `unset`, and its source, `local.properties` or `env`. `empty` means the key is in `local.properties` with no value. It still wins, so the app gets the empty value.
 - If a key is missing, or the user says the values belong to another environment, ask the user to add or change them. Do not guess a site ID, queue ID or URL. Checkpoint: after a key is added or changed, run `check-env.sh` again and show its row.
 
 To start from a clean app, uninstall it: `xcrun simctl uninstall $UDID com.glia.GliaTestApp`. It drops the saved settings and the permissions. Do this after a change of environment, then install again. A launch without config shows the alert "Configuration Failed" when the SDK configures.
@@ -89,11 +89,11 @@ Core changes are tested in this app too, so know which Core the build uses. By d
 Check for a JWT only when the scenario authenticates. Secure Conversations always needs authentication. Without it, `main_secure_messaging_button` shows "Engagement Failed".
 
 1. Check the `GLIA_JWT` config row from `check-env.sh`.
-2. If it is missing or empty, ask the user to add it to `local.env` or the environment. Do not ask for a pasted token.
+2. If it is missing or empty, ask the user to add it to `local.properties` or the environment. Do not ask for a pasted token.
 3. Configure first (step 5). Wait until `ui.py - --has Verified` says `yes`, then close any alert or screen, so the main screen shows `Authenticate`. Run too early, and the script says "the JWT alert did not open".
 4. Run `.claude/skills/test-app/scripts/authenticate.sh $UDID`. It takes about 20 s.
 
-The script fills the JWT alert ("Add JWT authentication token", `ContentView.swift`) and types the token from `local.env` or the environment through standard input. It prints status lines only, never the token, a field value or the screen:
+The script fills the JWT alert ("Add JWT authentication token", `ContentView.swift`) and types the token from `local.properties` or the environment through standard input. It prints status lines only, never the token, a field value or the screen:
 
 - `layout: <name>`: the keyboard layout that typed a harmless probe exactly. The script tries the probe in the empty Access Token field first, because a wrong layout changes symbols in the token. When you already know the layout, pass `--layout <name>` to skip the probe.
 - `authenticated` or `already authenticated`: the toggle now reads `Deauthenticate`.
@@ -190,7 +190,7 @@ Simulator pitfalls:
 
 ## 7. Operator side: the Glia Hub
 
-Any scenario with an operator (chat replies, calls, ending from the operator side) needs the Hub at `GLIA_HUB_URL` (step 2). Read the value from `local.env` or the environment and open it. If `GLIA_HUB_URL` is missing, ask the user to add it, then run `check-env.sh` again (step 2). The browser tool needs the literal URL, so it lands in your own tool calls. That is fine, but never put it in your reply or report.
+Any scenario with an operator (chat replies, calls, ending from the operator side) needs the Hub at `GLIA_HUB_URL` (step 2). Print only that key, from the repo root: `. .claude/skills/test-app/scripts/config.sh; value GLIA_HUB_URL`. Never read `local.properties` with a file read or `cat`, because that prints every value. Open the URL. If `GLIA_HUB_URL` is missing, ask the user to add it, then run `check-env.sh` again (step 2). The browser tool needs the literal URL, so it lands in your own tool calls. That is fine, but never put it in your reply or report.
 
 **The user can be the operator.** When the user drives the test (live logs, step 8) or says they will answer as operator, they accept the engagement in their own Hub tab. Then you need no `GLIA_HUB_URL` and open no Hub tab. This holds for calls too: a call test then needs no Claude in Chrome.
 
@@ -272,10 +272,10 @@ A GVA (Glia Virtual Assistant) is a bot that answers the chat. The SDK picks how
   4. Tap `axe tap --label List`. Wait about 3 s for the rows. `ui.py - --has 'Failed to load queues'` must say `no`.
   5. Tap the row with `axe tap --label '<name>'`. The picker closes by itself. Do not tap the picker's `Done`. It has the same label as the Settings `Done` and saves nothing.
   6. Tap `screen_settings_barButtonItem_done`. Settings saves only on Done.
-  7. Launch again with `launch.sh --saved` and a new log file, then configure. Run `check-log.sh` on each log file. The app takes the queue when the SDK configures, and a second configure in the same launch failed in one run. A plain `launch.sh` would put the `local.env` queue back.
+  7. Launch again with `launch.sh --saved` and a new log file, then configure. Run `check-log.sh` on each log file. The app takes the queue when the SDK configures, and a second configure in the same launch failed in one run. A plain `launch.sh` would put the `local.properties` queue back.
   8. Confirm the pick. Open Settings, then `List`, and wait about 3 s. The picked row has a checkmark (id `checkmark`, label `Selected`). `ui.py - '<name>'` and `ui.py - checkmark` must print `y` values less than 30 apart. Tapping the row again closes the picker. Then close Settings with `Cancel`.
 - The GVA should answer soon after the first message. No answer within about 1 min means a wrong queue or a GVA that is down. Report the test as blocked, not as an SDK failure.
-- To restore the `local.env` queue, launch with a plain `launch.sh`. The console log masks only the `local.env` values, so the picked queue's ID can show there. Keep console lines out of the report.
+- To restore the `local.properties` queue, launch with a plain `launch.sh`. The console log masks only the configured values, so the picked queue's ID can show there. Keep console lines out of the report.
 - If the user mentions a transfer, ask at once, with the other questions before the build, for the target: the queue name or the operator name. The operator who takes over must be available on that queue. A transfer to a live operator brings in the Hub and its questions (step 7).
 - Without a transfer, a GVA test needs no Hub and no Claude in Chrome.
 
@@ -344,4 +344,4 @@ A device test should finish without the user watching it. Act like a careful rea
 
 Start the report with one line: environment, build (Debug), target by model and iOS version, with "simulator" for a simulator, Core (`released <version>` or `local <branch>@<commit>`), and the engagement path when the test forced or checked one (step 9). Then list each scenario with its result. Add screenshots or log excerpts for failures, never one that shows a token, a config value or chat text. Leave out UDIDs, device IDs, site IDs, queue IDs, the Hub URL, visitor codes, notification text, tokens, token claims and local paths. Add the result of `check-log.sh` (step 8). List any `TEMP_TRACE` lines still in place, with file and line.
 
-After a prod run, tell the user which prod keys are still in `local.env`, by name only, and ask whether to restore the previous values. Do not restore them yourself, because the user may want to keep them.
+After a prod run, tell the user which prod keys are still in `local.properties`, by name only, and ask whether to restore the previous values. Do not restore them yourself, because the user may want to keep them.
