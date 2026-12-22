@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Launches GliaTestApp with the config from local.env or the environment, and writes the app's console to a file.
+# Launches GliaTestApp with the config from local.properties or the environment, and writes the app's console to a file.
 # The app applies CONFIGURATION_URL each time it becomes active, also after a system alert closes. So a normal launch
-# keeps re-applying local.env, and a queue picked in Settings is lost. --saved launches without it, so the settings
+# keeps re-applying local.properties, and a queue picked in Settings is lost. --saved launches without it, so the settings
 # saved in the app stay. The values never reach a command line or the output. The log drops lines that can carry
-# chat text, the site ID or a token, and masks the local.env values in the rest.
+# chat text, the site ID or a token, and masks the config values in the rest.
 # Usage: launch.sh [--saved] <simulator-udid> <log-file>
 #        launch.sh [--saved] --device <device-id> <log-file>    a connected iPhone (not yet tried)
 # It runs until the app exits, so start it in the background.

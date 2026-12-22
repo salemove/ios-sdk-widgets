@@ -94,4 +94,6 @@ WidgetsDependencies/Package@swift-*.swift
 .claude/settings.local.json
 
 # Test app config for the test-app skill: site, queue, region and JWT. Holds secrets.
+local.properties
+# The skill's earlier config file. Kept ignored so a leftover copy stays out of git.
 local.env
