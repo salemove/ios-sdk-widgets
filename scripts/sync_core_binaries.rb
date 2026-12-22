@@ -4,8 +4,7 @@
 # Copies the binary target pins of an ios-bundle release into Widgets' manifests.
 #
 # A GliaCoreSDK release is built against exact versions of the binaries it links
-# (GliaOpenTelemetry, PhoenixChannelsClient, TwilioVoice, WebRTC,
-# GliaCoreDependency), and the Package.swift of the matching ios-bundle tag is
+# (PhoenixChannelsClient, TwilioVoice, WebRTC), and the Package.swift of the matching ios-bundle tag is
 # where those versions are recorded. Bumping GliaCoreSDK alone leaves Widgets
 # linking the binaries of the previous release.
 #

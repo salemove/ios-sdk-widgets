@@ -264,7 +264,7 @@ extension CallVisualizer.Coordinator {
         }
         visitorCodeCoordinator?.delegate?(event)
         if let visitorCode = visitorCodeCoordinator?.codeViewController {
-            let isEmbedded = visitorCode.props.visitorCodeViewProps.viewType == .embedded
+            let isEmbedded = visitorCode.model.isEmbedded
             // Don't dismiss embedded views when close is requested programmatically
             if event == .closeRequested && isEmbedded {
                 return

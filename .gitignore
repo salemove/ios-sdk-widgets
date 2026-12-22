@@ -89,3 +89,6 @@ xcf
 
 # Manifest for building GliaCoreSDK from a local ios-sdk checkout, written by scripts/local-core
 WidgetsDependencies/Package@swift-*.swift
+
+# Personal Claude Code settings
+.claude/settings.local.json

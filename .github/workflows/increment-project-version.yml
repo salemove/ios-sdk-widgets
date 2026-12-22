@@ -1,6 +1,7 @@
 # Opens a PR against development that bumps the project version in the Xcode
-# project and StaticValues.swift. Run by hand, and by deployment.yml with a
-# patch bump after each release.
+# project and StaticValues.swift. For changing the version on development by
+# hand: after a release, publish-release.yml sets the next version itself, in
+# its back-merge pull request.
 name: Increment project version
 
 on:
@@ -14,12 +15,6 @@ on:
           - patch
           - minor
           - major
-  workflow_call:
-    inputs:
-      type:
-        description: Version increment type (patch, minor or major)
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -39,6 +34,7 @@ jobs:
           private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-members: read
 
       # The PR bot token pushes the branch, so the bump PR runs its checks.
       # Pushes made with GITHUB_TOKEN don't trigger workflows.

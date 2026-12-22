@@ -6,43 +6,105 @@ class VisitorCodeTests: XCTestCase {
         weak var weakViewController: CallVisualizer.VisitorCodeViewController?
         autoreleasepool {
             let viewController = CallVisualizer.VisitorCodeViewController(
-                props: .init(visitorCodeViewProps: .init())
+                model: .mock(presentation: .alert(.init(UIViewController())))
             )
+            viewController.loadViewIfNeeded()
             weakViewController = viewController
         }
         XCTAssertNil(weakViewController, "VisitorCodeViewController not deinitilized")
     }
 
-    func test_visitorCode_displayed() {
+    @MainActor
+    func test_visitorCode_displayed() async {
         let visitorCode = "12345"
-        let view = CallVisualizer.VisitorCodeView()
-        view.props = .init(viewState: .success(visitorCode: visitorCode))
-        XCTAssertEqual(visitorCode, view.renderedVisitorCode, "Visitor Code not displayed properly")
-        XCTAssertEqual(view.titleLabel.text, Localization.CallVisualizer.VisitorCode.title)
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .alert(.init(UIViewController()))
+        )
+        viewModel.environment.requestVisitorCode = {
+            try .init(code: visitorCode, expiresAt: .mock)
+        }
+
+        await viewModel.requestVisitorCode()
+
+        XCTAssertEqual(viewModel.viewState, .success(visitorCode: visitorCode), "Visitor Code not displayed properly")
+        XCTAssertEqual(viewModel.title, Localization.CallVisualizer.VisitorCode.title)
+        XCTAssertEqual(
+            viewModel.titleAccessibilityHint,
+            Localization.CallVisualizer.VisitorCode.Title.Accessibility.hint
+        )
     }
 
-    func test_error_displayed() {
-        let view = CallVisualizer.VisitorCodeView()
-        view.props = .init(viewState: .error(refreshTap: .nop))
-        XCTAssertTrue(view.stackView.arrangedSubviews.contains(view.refreshButton))
-        XCTAssertEqual(view.titleLabel.text, Localization.VisitorCode.failed)
+    @MainActor
+    func test_error_displayed() async {
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .alert(.init(UIViewController()))
+        )
+        viewModel.environment.requestVisitorCode = { throw CoreSdkClient.GliaCoreError.mock() }
+
+        await viewModel.requestVisitorCode()
+
+        XCTAssertEqual(viewModel.viewState, .error)
+        XCTAssertEqual(viewModel.title, Localization.VisitorCode.failed)
+        XCTAssertTrue(viewModel.titleAccessibilityHint.isEmpty)
     }
 
     func test_spinner_displayed() {
-        let view = CallVisualizer.VisitorCodeView()
-        view.props = .init(viewState: .loading)
-        XCTAssertTrue(view.stackView.arrangedSubviews.contains(view.spinnerView))
-        XCTAssertEqual(view.titleLabel.text, Localization.CallVisualizer.VisitorCode.title)
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .alert(.init(UIViewController()))
+        )
+
+        XCTAssertEqual(viewModel.viewState, .loading)
+        XCTAssertEqual(viewModel.title, Localization.CallVisualizer.VisitorCode.title)
+    }
+
+    @MainActor
+    func test_refresh_requests_new_visitorCode_while_loading() async {
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .alert(.init(UIViewController()))
+        )
+        viewModel.environment.requestVisitorCode = { throw CoreSdkClient.GliaCoreError.mock() }
+        await viewModel.requestVisitorCode()
+        XCTAssertEqual(viewModel.viewState, .error)
+
+        var stateDuringRequest: CallVisualizer.VisitorCodeViewModel.ViewState?
+        viewModel.environment.requestVisitorCode = { [weak viewModel] in
+            stateDuringRequest = viewModel?.viewState
+            return try .mock()
+        }
+
+        await viewModel.refreshTapped()
+
+        XCTAssertEqual(stateDuringRequest, .loading)
+        XCTAssertEqual(viewModel.viewState, .success(visitorCode: "123456"))
     }
 
     func test_closeButton_visibility() {
-        let view = CallVisualizer.VisitorCodeView()
+        let embedded = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {})
+        )
+        XCTAssertTrue(embedded.isEmbedded)
 
-        view.props = .init(viewType: .embedded)
-        XCTAssertTrue(view.closeButton.isHidden)
+        let alert = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .alert(.init(UIViewController()))
+        )
+        XCTAssertFalse(alert.isEmbedded)
+    }
 
-        view.props = .init(viewType: .alert(closeButtonTap: .nop))
-        XCTAssertFalse(view.closeButton.isHidden)
+    func test_closeButton_tap_notifies_delegate() {
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .alert(.init(UIViewController()))
+        )
+        var isCloseButtonTapReceived = false
+        viewModel.delegate = { event in
+            switch event {
+            case .closeButtonTap:
+                isCloseButtonTapReceived = true
+            }
+        }
+
+        viewModel.closeTapped()
+
+        XCTAssertTrue(isCloseButtonTapReceived)
     }
 
     func test_if_timer_is_scheduled() {
@@ -57,9 +119,13 @@ class VisitorCodeTests: XCTestCase {
     }
 
     func test_poweredBy_visibility() {
-        let view = CallVisualizer.VisitorCodeView()
-        view.props = .init(isPoweredByShown: false)
+        var theme = Theme.mock()
+        theme.showsPoweredBy = false
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: .alert(.init(UIViewController())),
+            theme: theme
+        )
 
-        XCTAssertTrue(view.poweredBy.alpha == 0)
+        XCTAssertFalse(viewModel.isPoweredByShown)
     }
 }
