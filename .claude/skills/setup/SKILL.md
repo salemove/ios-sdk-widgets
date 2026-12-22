@@ -155,6 +155,8 @@ Search Confluence for "release process"
 
 The iOS Simulator MCP enables Claude to interact with iOS simulators for testing.
 
+To build, launch and test GliaTestApp, use the `test-app` skill (`.claude/skills/test-app/SKILL.md`). It drives the simulator with AXe and uses mobile-mcp only as a fallback.
+
 **Status Check:**
 - MCP server configured: ✅ (in `.mcp.json`)
 - Requires: Xcode and iOS Simulators installed

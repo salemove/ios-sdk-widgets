@@ -1,137 +1,108 @@
 import UIKit
 
 extension AlertViewController {
-    func makeLeaveConversationAlertView(
+    func makeLeaveConversationAlertContent(
         with conf: ConfirmationAlertConfiguration,
         accessibilityIdentifier: String,
         confirmed: @escaping () -> Void,
         declined: (() -> Void)?
-    ) -> AlertView {
-        let alertView = makeAlertView(
+    ) -> AlertContent {
+        var content = makeAlertContent(
             with: conf,
-            accessibilityIdentifier: accessibilityIdentifier,
-            confirmed: confirmed
+            accessibilityIdentifier: accessibilityIdentifier
         )
-        let alertStyle = viewFactory.theme.alert
-        var negativeButtonStyle = alertStyle.negativeNeutralAction
-        var positiveButtonStyle = alertStyle.positiveAction
-
-        if conf.switchButtonBackgroundColors {
-            negativeButtonStyle = alertStyle.positiveAction
-            positiveButtonStyle = alertStyle.negativeNeutralAction
-        }
-
-        negativeButtonStyle.title = conf.negativeTitle
-        negativeButtonStyle.accessibility.hint = conf.negativeAccessibilityHint
-        positiveButtonStyle.title = conf.positiveTitle
-        positiveButtonStyle.accessibility.hint = conf.positiveAccessibilityHint
-
-        let confirmButton: ActionButton = ActionButton(
-            props: .init(
-                style: negativeButtonStyle,
-                tap: .sync(
-                    .init { [weak self] in self?.dismiss(animated: true) { confirmed() } }
-                ),
-                accessibilityIdentifier: "alert_negative_button"
-            )
+        let (negativeButtonStyle, positiveButtonStyle) = actionStyles(
+            for: conf,
+            negative: viewFactory.theme.alert.negativeNeutralAction,
+            switchingBackgroundColors: conf.switchButtonBackgroundColors
         )
-        let declineButton = ActionButton(
-            props: ActionButton.Props(
-                style: positiveButtonStyle,
-                tap: .sync(
-                    .init { [weak self] in self?.dismiss(animated: true) { declined?() } }
-                ),
-                accessibilityIdentifier: "alert_positive_button"
-            )
+
+        let confirmButton = ActionButton.Props(
+            style: negativeButtonStyle,
+            tap: .sync(
+                .init { [weak self] in self?.dismiss(animated: true) { confirmed() } }
+            ),
+            accessibilityIdentifier: "alert_negative_button"
         )
-        alertView.addActionView(declineButton)
-        alertView.addActionView(confirmButton)
-        return alertView
+        let declineButton = ActionButton.Props(
+            style: positiveButtonStyle,
+            tap: .sync(
+                .init { [weak self] in self?.dismiss(animated: true) { declined?() } }
+            ),
+            accessibilityIdentifier: "alert_positive_button"
+        )
+        content.actions = [declineButton, confirmButton]
+        return content
     }
 
-    func makeConfirmationAlertView(
+    func makeConfirmationAlertContent(
         with conf: ConfirmationAlertConfiguration,
         accessibilityIdentifier: String,
         confirmed: @escaping @MainActor () async -> Void,
         dismissed: (() -> Void)?
-    ) -> AlertView {
-        let alertView = makeAsyncAlertView(
+    ) -> AlertContent {
+        var content = makeAlertContent(
             with: conf,
-            accessibilityIdentifier: accessibilityIdentifier,
-            confirmed: confirmed
+            accessibilityIdentifier: accessibilityIdentifier
         )
-        alertView.closeTapped = { [weak self] in
+        content.closeTapped = { [weak self] in
             self?.dismiss(animated: true) {
                 dismissed?()
             }
         }
-        let alertStyle = viewFactory.theme.alert
-        var negativeButtonStyle = alertStyle.negativeAction
-        var positiveButtonStyle = alertStyle.positiveAction
-
-        if conf.switchButtonBackgroundColors {
-            negativeButtonStyle = alertStyle.positiveAction
-            positiveButtonStyle = alertStyle.negativeAction
-        }
-
-        negativeButtonStyle.title = conf.negativeTitle
-        negativeButtonStyle.accessibility.hint = conf.negativeAccessibilityHint
-        positiveButtonStyle.title = conf.positiveTitle
-        positiveButtonStyle.accessibility.hint = conf.positiveAccessibilityHint
-
-        let declineButton: ActionButton = ActionButton(
-            props: .init(
-                style: negativeButtonStyle,
-                tap: .sync(
-                    .init { [weak self] in
-                        self?.dismiss(animated: true)
-                    }
-                ),
-                accessibilityIdentifier: "alert_negative_button"
-            )
-        )
-        let confirmButton = ActionButton(
-            props: .init(
-                style: positiveButtonStyle,
-                tap: .async(
-                    .init { [weak self] in
-                        await self?.dismissThenPerform(confirmed)
-                    }
-                ),
-                accessibilityIdentifier: "alert_positive_button"
-            )
+        let (negativeButtonStyle, positiveButtonStyle) = actionStyles(
+            for: conf,
+            negative: viewFactory.theme.alert.negativeAction,
+            switchingBackgroundColors: conf.switchButtonBackgroundColors
         )
 
-        alertView.addActionView(declineButton)
-        alertView.addActionView(confirmButton)
-        return alertView
+        let declineButton = ActionButton.Props(
+            style: negativeButtonStyle,
+            tap: .sync(
+                .init { [weak self] in
+                    self?.dismiss(animated: true)
+                }
+            ),
+            accessibilityIdentifier: "alert_negative_button"
+        )
+        let confirmButton = ActionButton.Props(
+            style: positiveButtonStyle,
+            tap: .async(
+                .init { [weak self] in
+                    await self?.dismissThenPerform(confirmed)
+                }
+            ),
+            accessibilityIdentifier: "alert_positive_button"
+        )
+
+        content.actions = [declineButton, confirmButton]
+        return content
     }
 
-    private func makeAlertView(
-        with conf: ConfirmationAlertConfiguration,
-        accessibilityIdentifier: String,
-        confirmed: @escaping () -> Void
-    ) -> AlertView {
-        let alertView = viewFactory.makeAlertView()
-        alertView.title = conf.title
-        alertView.message = conf.message
-        alertView.showsPoweredBy = conf.showsPoweredBy
-        alertView.accessibilityIdentifier = accessibilityIdentifier
-
-        return alertView
+    func actionStyles(
+        for conf: ConfirmationAlertConfiguration,
+        negative: ActionButtonStyle,
+        switchingBackgroundColors: Bool = false
+    ) -> (negative: ActionButtonStyle, positive: ActionButtonStyle) {
+        let positive = viewFactory.theme.alert.positiveAction
+        var negativeStyle = switchingBackgroundColors ? positive : negative
+        var positiveStyle = switchingBackgroundColors ? negative : positive
+        negativeStyle.title = conf.negativeTitle
+        negativeStyle.accessibility.hint = conf.negativeAccessibilityHint
+        positiveStyle.title = conf.positiveTitle
+        positiveStyle.accessibility.hint = conf.positiveAccessibilityHint
+        return (negativeStyle, positiveStyle)
     }
 
-    private func makeAsyncAlertView(
+    private func makeAlertContent(
         with conf: ConfirmationAlertConfiguration,
-        accessibilityIdentifier: String,
-        confirmed: @escaping @MainActor () async -> Void
-    ) -> AlertView {
-        let alertView = viewFactory.makeAlertView()
-        alertView.title = conf.title
-        alertView.message = conf.message
-        alertView.showsPoweredBy = conf.showsPoweredBy
-        alertView.accessibilityIdentifier = accessibilityIdentifier
-
-        return alertView
+        accessibilityIdentifier: String
+    ) -> AlertContent {
+        AlertContent(
+            accessibilityIdentifier: accessibilityIdentifier,
+            title: conf.title,
+            message: conf.message,
+            showsPoweredBy: conf.showsPoweredBy
+        )
     }
 }

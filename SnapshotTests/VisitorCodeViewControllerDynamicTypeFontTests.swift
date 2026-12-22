@@ -5,74 +5,76 @@ import XCTest
 // swiftlint:disable type_name
 final class VisitorCodeViewControllerDynamicTypeFontTests: SnapshotTestCase {
     func testVisitorCodeAlertWhenLoading() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .alert(closeButtonTap: .nop),
-                viewState: .loading
-            )
-        )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
-        viewController.assertSnapshot(as: .extra3LargeFont, in: .portrait)
-        viewController.assertSnapshot(as: .extra3LargeFont, in: .landscape)
+        // The spinner is animating, so each orientation is captured
+        // from a view controller that has just appeared.
+        makeViewController(
+            presentation: .alert(.init(UIViewController())),
+            viewState: .loading
+        ).assertSnapshot(as: .extra3LargeFont, in: .portrait)
+        makeViewController(
+            presentation: .alert(.init(UIViewController())),
+            viewState: .loading
+        ).assertSnapshot(as: .extra3LargeFont, in: .landscape)
     }
 
     func testVisitorCodeAlertWhenError() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .alert(closeButtonTap: .nop),
-                viewState: .error(refreshTap: .nop)
-            )
+        let viewController = makeViewController(
+            presentation: .alert(.init(UIViewController())),
+            viewState: .error
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .portrait)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .landscape)
     }
 
     func testVisitorCodeAlertWhenSuccess() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .alert(closeButtonTap: .nop),
-                viewState: .success(visitorCode: "12345")
-            )
+        let viewController = makeViewController(
+            presentation: .alert(.init(UIViewController())),
+            viewState: .success(visitorCode: "12345")
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .portrait)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .landscape)
     }
 
     func testVisitorCodeEmbeddedWhenLoading() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .embedded,
-                viewState: .loading
-            )
-        )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
-        viewController.assertSnapshot(as: .extra3LargeFont, in: .portrait)
-        viewController.assertSnapshot(as: .extra3LargeFont, in: .landscape)
+        // The spinner is animating, so each orientation is captured
+        // from a view controller that has just appeared.
+        makeViewController(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {}),
+            viewState: .loading
+        ).assertSnapshot(as: .extra3LargeFont, in: .portrait)
+        makeViewController(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {}),
+            viewState: .loading
+        ).assertSnapshot(as: .extra3LargeFont, in: .landscape)
     }
 
     func testVisitorCodeEmbeddedWhenError() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .embedded,
-                viewState: .error(refreshTap: .nop)
-            )
+        let viewController = makeViewController(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {}),
+            viewState: .error
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .portrait)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .landscape)
     }
     func testVisitorCodeEmbeddedWhenSuccess() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .embedded,
-                viewState: .success(visitorCode: "12345")
-            )
+        let viewController = makeViewController(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {}),
+            viewState: .success(visitorCode: "12345")
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .portrait)
         viewController.assertSnapshot(as: .extra3LargeFont, in: .landscape)
+    }
+
+    private func makeViewController(
+        presentation: CallVisualizer.Presentation,
+        viewState: CallVisualizer.VisitorCodeViewModel.ViewState
+    ) -> CallVisualizer.VisitorCodeViewController {
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: presentation,
+            theme: Theme()
+        )
+        viewModel.viewState = viewState
+        return CallVisualizer.VisitorCodeViewController(model: viewModel)
     }
 }
 // swiftlint:enable type_name

@@ -37,10 +37,30 @@ final class AlertViewControllerDynamicTypeFontTests: SnapshotTestCase {
         alert.assertSnapshot(as: .extra3LargeFont, in: .landscape)
     }
 
-    private func alert(ofKind type: AlertType) -> AlertViewController {
+    func test_singleAction_extra3Large_fontScalingDisabled() {
+        let theme = Theme.mock()
+        theme.alert.accessibility = .unsupported
+        theme.alert.positiveAction.accessibility.isFontScalingEnabled = false
+        let alert = alert(
+            ofKind: .singleAction(
+                conf: .mock(),
+                accessibilityIdentifier: "mocked-accessibility-identifier",
+                actionTapped: {},
+                onClose: {}
+            ),
+            theme: theme
+        )
+        alert.assertSnapshot(as: .extra3LargeFont, in: .portrait)
+        alert.assertSnapshot(as: .extra3LargeFont, in: .landscape)
+    }
+
+    private func alert(
+        ofKind type: AlertType,
+        theme: Theme = .mock()
+    ) -> AlertViewController {
         let viewController = AlertViewController(
             type: type,
-            viewFactory: .mock()
+            viewFactory: .mock(theme: theme)
         )
         return viewController
     }

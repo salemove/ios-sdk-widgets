@@ -1,0 +1,202 @@
+# Finishes a GliaWidgets release.
+#
+# The Release workflow uploads the xcframework to a draft release and opens a
+# `release/xcf/<version>` pull request that points Package.swift at it. Merging
+# that pull request runs this workflow, which:
+#   1. checks the draft's xcframework against the checksum in Package.swift
+#   2. publishes the release, tagging the merge commit
+#   3. opens the pull request that merges the release back into development
+#      and sets the next version there
+#
+# A release from a `hotfix/<version>` branch stops after step 2: a patch of an
+# older line does not belong in development. It is also not marked as the
+# latest release unless its version is the highest one published.
+#
+# The two jobs are separate so that "Re-run failed jobs" can repeat the
+# back-merge without touching the published release.
+name: Publish release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [master, 'hotfix/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-release-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  ASSET_NAME: GliaWidgetsXcf.xcframework.zip
+
+jobs:
+  publish:
+    name: Publish release
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release/xcf/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # publish the release and create its tag
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - name: Read version from the branch name
+        id: version
+        run: |
+          set -euo pipefail
+          version="${HEAD_REF#release/xcf/}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$version' is not a semantic version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the merge commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Read checksum from Package.swift
+        id: manifest
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! grep -q "/releases/download/${VERSION}/${ASSET_NAME}" Package.swift; then
+            echo "::error::Package.swift does not point at the ${VERSION} release."
+            exit 1
+          fi
+          checksum="$(perl -0777 -ne 'print $1 if /GliaWidgetsXcf\.xcframework\.zip",\s*checksum:\s*"([0-9a-f]{64})"/' Package.swift)"
+          if [ -z "$checksum" ]; then
+            echo "::error::No GliaWidgetsXcf checksum found in Package.swift."
+            exit 1
+          fi
+          echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
+
+      - name: Check the uploaded xcframework matches Package.swift
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CHECKSUM: ${{ steps.manifest.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET_NAME" --dir "$RUNNER_TEMP/asset"
+          actual="$(sha256sum "$RUNNER_TEMP/asset/$ASSET_NAME" | awk '{print $1}')"
+          if [ "$actual" != "$CHECKSUM" ]; then
+            echo "::error::The release asset's SHA-256 is $actual, Package.swift expects $CHECKSUM."
+            exit 1
+          fi
+
+      - name: Publish the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "Release $VERSION is already published."
+            exit 0
+          fi
+          # Latest only if no published release has a higher version.
+          highest="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 200 --json tagName --jq '.[].tagName' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          latest=true
+          if [ -n "$highest" ] && [ "$(printf '%s\n%s\n' "$highest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+            latest=false
+          fi
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --target "$MERGE_SHA" --latest="$latest"
+          echo "Published $VERSION, tagged \`$MERGE_SHA\` (latest: $latest)." >> "$GITHUB_STEP_SUMMARY"
+
+  # Brings the released commit back to development and moves the version on,
+  # in one pull request. The next version is counted from the released one, not
+  # from whatever development holds.
+  back-merge:
+    name: Merge the release back into development
+    needs: publish
+    if: github.event.pull_request.base.ref == 'master'
+    # agvtool, which fastlane's increment_version_number uses, is macOS only.
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.publish.outputs.version }}
+      BACK_MERGE_BRANCH: backmerge/${{ needs.publish.outputs.version }}
+    steps:
+      - name: Generate PR bot token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+          private-key: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-members: read
+
+      # The PR bot token pushes the branch, so the pull request runs its checks.
+      # Pushes made with GITHUB_TOKEN don't trigger workflows.
+      - name: Checkout the merge commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Configure git author
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+      # Gems install outside the checkout, so they never reach a commit.
+      - name: Install gems
+        timeout-minutes: 10
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+        run: bundle install --jobs 4
+
+      - name: Work out the next version
+        id: next
+        run: |
+          set -euo pipefail
+          IFS=. read -r major minor patch <<< "$VERSION"
+          echo "version=$major.$minor.$((patch + 1))" >> "$GITHUB_OUTPUT"
+
+      - name: Set the next project version
+        env:
+          BUNDLE_PATH: ${{ runner.temp }}/bundle
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
+        run: bundle exec fastlane ios set_project_version version:"$NEXT_VERSION"
+
+      - name: Push the back-merge branch
+        timeout-minutes: 5
+        env:
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          set -euo pipefail
+          git checkout -b "$BACK_MERGE_BRANCH"
+          git commit -am "Set project version to $NEXT_VERSION"
+          git push origin "$BACK_MERGE_BRANCH"
+
+      - name: Open the pull request to development
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          set -euo pipefail
+          url="$(gh pr create --base development --head "$BACK_MERGE_BRANCH" \
+            --reviewer salemove/tm-mobile \
+            --title "Merge release $VERSION back and set version to $NEXT_VERSION" \
+            --body "Brings the commit released as $VERSION back to \`development\` and sets the project version to $NEXT_VERSION.")"
+          echo "Pull request: $url" >> "$GITHUB_STEP_SUMMARY"

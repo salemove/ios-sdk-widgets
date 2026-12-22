@@ -4,6 +4,8 @@ This guide covers setting up Mobile MCP for Claude Code to interact with iOS sim
 
 ## Overview
 
+To build, launch and test GliaTestApp, use the `test-app` skill (`.claude/skills/test-app/SKILL.md`). It drives the simulator with AXe and uses mobile-mcp only as a fallback.
+
 Claude has direct access to iOS Simulators via the **Mobile MCP** server for:
 - Listing available simulators and devices
 - Taking screenshots of simulator screens
@@ -105,8 +107,8 @@ Change simulator orientation to landscape
 ### App Management
 ```
 List all apps installed on the simulator
-Launch app with bundle ID com.glia.widgets.testing
-Terminate the GliaWidgets TestingApp
+Launch app with bundle ID com.glia.GliaTestApp
+Terminate the GliaTestApp
 ```
 
 ### UI Interaction
@@ -135,8 +137,7 @@ Find elements with "Start Chat" in their label
 
 ### You Must Manually:
 1. **Boot the simulator** before using MCP
-   - Open Simulator.app, or
-   - Use: `open -a Simulator`
+   - Run `xcrun simctl boot <UDID>`, then show it with `open -a Simulator` (Xcode 26) or `open /Applications/Xcode.app/Contents/Applications/DeviceHub.app` (Xcode 27, which has no Simulator app)
 
 2. **Install your app** on the simulator before launching
    - Build from Xcode, or
@@ -153,30 +154,29 @@ Find elements with "Start Chat" in their label
 
 ### Before Using MCP
 1. **Boot a simulator:**
-   - Option A: Open Simulator.app
-   - Option B: `open -a Simulator`
+   - `xcrun simctl boot <UDID>`, then open the viewer: `open -a Simulator` on Xcode 26, `open /Applications/Xcode.app/Contents/Applications/DeviceHub.app` on Xcode 27
 
 2. **Install your app** (if not already installed):
    ```bash
    # Build for simulator first
    xcodebuild -workspace GliaWidgets.xcworkspace \
-     -scheme TestingApp \
+     -scheme GliaTestApp \
      -configuration Debug \
      -sdk iphonesimulator \
      -destination 'platform=iOS Simulator,name=iPhone 15 Pro'
 
    # Find the built app
-   find ~/Library/Developer/Xcode/DerivedData -name "TestingApp.app" -type d
+   find ~/Library/Developer/Xcode/DerivedData -name "GliaTestApp.app" -type d
 
    # Install on booted simulator
-   xcrun simctl install booted /path/to/TestingApp.app
+   xcrun simctl install booted /path/to/GliaTestApp.app
    ```
 
 ### Using MCP
 3. **Now ask Claude:**
    ```
    List available simulators
-   Launch TestingApp
+   Launch GliaTestApp
    Take a screenshot
    List all UI elements
    Tap the "Start Chat" button
@@ -190,7 +190,7 @@ Find elements with "Start Chat" in their label
 
 **Fix:** Boot a simulator first:
 ```bash
-open -a Simulator
+xcrun simctl boot <UDID>
 ```
 
 ### Error: "App not found"
@@ -235,7 +235,7 @@ Save screenshot to ~/Desktop/simulator-screenshot.png
 ### Snapshot Testing
 ```
 1. Manually boot simulator and install app
-2. Ask Claude: "Launch TestingApp"
+2. Ask Claude: "Launch GliaTestApp"
 3. Ask Claude: "Navigate to chat screen"
 4. Ask Claude: "Take screenshot for snapshot comparison"
 ```
@@ -274,4 +274,4 @@ Save screenshot to ~/Desktop/simulator-screenshot.png
 
 - **Mobile MCP Server:** [https://www.npmjs.com/package/@mobilenext/mobile-mcp](https://www.npmjs.com/package/@mobilenext/mobile-mcp)
 - **Apple Simulator Guide:** [https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device](https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device)
-- **GliaWidgets TestingApp:** See project README for build instructions
+- **GliaTestApp:** See project README for build instructions

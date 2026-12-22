@@ -1,7 +1,5 @@
 enum ButtonKind {
     case close
-    case alertClose
-    case visitorCodeClose
 }
 
 extension ButtonKind {
@@ -9,10 +7,6 @@ extension ButtonKind {
         switch self {
         case .close:
             return CloseButtonProperties()
-        case .alertClose:
-            return AlertCloseButtonProperties()
-        case .visitorCodeClose:
-            return VisitorCodeCloseButtonProperties()
         }
     }
 }

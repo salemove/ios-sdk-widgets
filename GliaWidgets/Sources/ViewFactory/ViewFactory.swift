@@ -94,10 +94,6 @@ class ViewFactory {
         )
     }
 
-    func makeAlertView() -> AlertView {
-        return AlertView(with: theme.alert)
-    }
-
     func makeBubbleView() -> BubbleView {
         return BubbleView(
             with: theme.minimizedBubble,

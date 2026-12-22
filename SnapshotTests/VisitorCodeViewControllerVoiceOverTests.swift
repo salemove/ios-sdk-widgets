@@ -5,67 +5,61 @@ import XCTest
 
 final class VisitorCodeViewControllerVoiceOverTests: SnapshotTestCase {
     func testVisitorCodeAlertWhenLoading() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .alert(closeButtonTap: .nop),
-                viewState: .loading
-            )
+        let viewController = makeViewController(
+            presentation: .alert(.init(UIViewController())),
+            viewState: .loading
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .accessibilityImage)
     }
 
     func testVisitorCodeAlertWhenError() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .alert(closeButtonTap: .nop),
-                viewState: .error(refreshTap: .nop)
-            )
+        let viewController = makeViewController(
+            presentation: .alert(.init(UIViewController())),
+            viewState: .error
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .accessibilityImage)
     }
 
     func testVisitorCodeAlertWhenSuccess() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .alert(closeButtonTap: .nop),
-                viewState: .success(visitorCode: "12345")
-            )
+        let viewController = makeViewController(
+            presentation: .alert(.init(UIViewController())),
+            viewState: .success(visitorCode: "12345")
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .accessibilityImage)
     }
 
     func testVisitorCodeEmbeddedWhenLoading() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .embedded,
-                viewState: .loading
-            )
+        let viewController = makeViewController(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {}),
+            viewState: .loading
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .accessibilityImage)
     }
 
     func testVisitorCodeEmbeddedWhenError() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .embedded,
-                viewState: .error(refreshTap: .nop)
-            )
+        let viewController = makeViewController(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {}),
+            viewState: .error
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .accessibilityImage)
     }
     func testVisitorCodeEmbeddedWhenSuccess() {
-        let props: CallVisualizer.VisitorCodeViewController.Props = .init(
-            visitorCodeViewProps: .init(
-                viewType: .embedded,
-                viewState: .success(visitorCode: "12345")
-            )
+        let viewController = makeViewController(
+            presentation: .embedded(.init(UIView()), onEngagementAccepted: {}),
+            viewState: .success(visitorCode: "12345")
         )
-        let viewController = CallVisualizer.VisitorCodeViewController(props: props)
         viewController.assertSnapshot(as: .accessibilityImage)
+    }
+
+    private func makeViewController(
+        presentation: CallVisualizer.Presentation,
+        viewState: CallVisualizer.VisitorCodeViewModel.ViewState
+    ) -> CallVisualizer.VisitorCodeViewController {
+        let viewModel = CallVisualizer.VisitorCodeViewModel.mock(
+            presentation: presentation,
+            theme: Theme()
+        )
+        viewModel.viewState = viewState
+        return CallVisualizer.VisitorCodeViewController(model: viewModel)
     }
 }

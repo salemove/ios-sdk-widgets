@@ -1,15 +1,12 @@
+import SwiftUI
 import UIKit
 
 extension CallVisualizer {
     final class VisitorCodeViewController: UIViewController {
-        struct Props: Equatable {
-            let visitorCodeViewProps: VisitorCodeView.Props
-        }
+        let model: VisitorCodeViewModel
 
-        private let codeView = VisitorCodeView()
-
-        init(props: Props) {
-            self.props = props
+        init(model: VisitorCodeViewModel) {
+            self.model = model
             super.init(nibName: nil, bundle: nil)
         }
 
@@ -18,50 +15,21 @@ extension CallVisualizer {
             fatalError("init(coder:) has not been implemented")
         }
 
-        var props: Props {
-            didSet {
-                renderProps()
-            }
-        }
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            renderProps()
-        }
-
         override func loadView() {
-            view = withContainer(codeView)
-        }
+            super.loadView()
+            let hostingController = UIHostingController(rootView: VisitorCodeView(model: model))
+            hostingController.view.backgroundColor = .clear
 
-        func renderProps() {
-            codeView.props = props.visitorCodeViewProps
-        }
-
-        private func withContainer(_ view: VisitorCodeView) -> UIView {
-            let container = UIView()
-            view.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview(view)
+            addChild(hostingController)
+            view.addSubview(hostingController.view)
+            hostingController.didMove(toParent: self)
+            hostingController.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                view.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-                view.leadingAnchor.constraint(
-                    equalTo: container.safeAreaLayoutGuide.leadingAnchor,
-                    constant: 8
-                ),
-                view.trailingAnchor.constraint(
-                    equalTo: container.safeAreaLayoutGuide.trailingAnchor,
-                    constant: -8
-                ),
-                view.topAnchor.constraint(
-                    greaterThanOrEqualTo: container.topAnchor,
-                    constant: 8
-                ),
-                view.bottomAnchor.constraint(
-                    lessThanOrEqualTo: container.bottomAnchor,
-                    constant: -8
-                )
+                hostingController.view.topAnchor.constraint(equalTo: view.topAnchor),
+                hostingController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                hostingController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
             ])
-
-            return container
         }
     }
 }

@@ -10,15 +10,113 @@
   "enabledMcpjsonServers": [
     "mobile-mcp"
   ],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-commit-check.sh"],
+            "timeout": 1800
+          }
+        ]
+      }
+    ]
+  },
   "permissions": {
+    "deny": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh release create:*)",
+      "Bash(gh release edit:*)",
+      "Bash(gh release delete:*)",
+      "Bash(gh release delete-asset:*)",
+      "Bash(gh release upload:*)",
+      "Bash(gh workflow run:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(gh api *merge*)",
+      "Bash(gh api *dispatches*)",
+      "Bash(gh api *DELETE*)",
+      "Bash(git push * master)",
+      "Bash(git push * master *)",
+      "Bash(git push *:master*)",
+      "Bash(git push * development)",
+      "Bash(git push * development *)",
+      "Bash(git push *:development*)",
+      "Bash(git push *hotfix/*)",
+      "Bash(git push *--tags*)",
+      "Bash(git push *refs/tags*)",
+      "Bash(git push * tag *)",
+
+      "Bash(make *push-snapshots*)",
+      "Bash(make *commit-snapshots*)",
+      "Bash(cd *__Snapshots__*)",
+      "Bash(git -C *__Snapshots__* push*)",
+      "Bash(git -C *__Snapshots__* commit*)",
+      "Bash(git -C *__Snapshots__* add*)",
+      "Bash(git -C *__Snapshots__* reset*)",
+      "Bash(git -C *__Snapshots__* checkout*)",
+      "Bash(git -C *__Snapshots__* clean*)",
+      "Edit(/SnapshotTests/__Snapshots__/**)",
+
+      "Bash(*fastlane*_project_version*)",
+      "Bash(*fastlane*update_core_sdk_version*)",
+      "Bash(*fastlane*create_pr_for_*)",
+      "Bash(*scripts/update_core_sdk_version.sh*)",
+      "Bash(*scripts/update_ios_widgets_package.sh*)",
+      "Bash(*scripts/sync_core_binaries.rb*)",
+      "Bash(*agvtool new-*)",
+      "Edit(/Package.swift)",
+      "Edit(/WidgetsDependencies/Package.swift)",
+      "Edit(/templates/Package.swift)",
+      "Edit(/GliaWidgets/StaticValues.swift)",
+
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)",
+      "Bash(git restore:*)",
+      "Bash(git checkout -- *)",
+      "Bash(git checkout * -- *)",
+      "Bash(git checkout .)",
+      "Bash(git checkout -f*)",
+      "Bash(git switch -f*)",
+      "Bash(git switch --discard-changes*)",
+      "Bash(git stash drop:*)",
+      "Bash(git stash clear:*)",
+      "Bash(*scripts/commit_unstaged_changes.sh*)",
+      "Bash(git add -A*)",
+      "Bash(git add --all*)",
+      "Bash(git add .)",
+      "Bash(git add . *)",
+      "Bash(git add .claude)",
+      "Bash(git add .claude/)",
+      "Bash(git add .claude/skills)",
+      "Bash(git add .claude/skills/)",
+
+      "Bash(rm /*)",
+      "Bash(rm * /*)",
+      "Bash(rm ~*)",
+      "Bash(rm * ~*)",
+      "Bash(rm ..*)",
+      "Bash(rm * ..*)",
+      "Bash(rm *$HOME*)",
+      "Bash(sudo:*)",
+
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.env)",
+
+      "Edit(/.claude/hooks/**)",
+      "Edit(/scripts/check.sh)"
+    ],
     "allow": [
       "Bash(acli jira workitem view:*)",
       "Bash(acli jira workitem:*)",
       "Bash(gh repo view:*)",
-      "Bash(gh api:*)",
       "Bash(gh pr:*)",
       "Bash(gh issue:*)",
-      "Bash(gh release:*)",
+      "Bash(gh release view:*)",
+      "Bash(gh release list:*)",
       "mcp__atlassian__search",
       "mcp__atlassian__getConfluencePage",
       "mcp__atlassian__getPagesInConfluenceSpace",
