@@ -6,6 +6,20 @@ extension Survey {
         let props: Props
         let style: Theme.SurveyStyle.InputQuestion
         let focusedQuestionId: FocusState<String?>.Binding
+        // `props` stays the same until the screen redraws. Reading the text from it would
+        // give the editor old text while the visitor types fast, and characters would be lost.
+        @SwiftUI.State private var text: String
+
+        init(
+            props: Props,
+            style: Theme.SurveyStyle.InputQuestion,
+            focusedQuestionId: FocusState<String?>.Binding
+        ) {
+            self.props = props
+            self.style = style
+            self.focusedQuestionId = focusedQuestionId
+            _text = .init(initialValue: props.value)
+        }
 
         var body: some SwiftUI.View {
             VStack(spacing: 16) {
@@ -25,8 +39,11 @@ extension Survey {
         private var textEditor: some SwiftUI.View {
             TextEditor(
                 text: .init(
-                    get: { props.value },
-                    set: { props.textDidChange($0) }
+                    get: { text },
+                    set: {
+                        text = $0
+                        props.textDidChange($0)
+                    }
                 )
             )
             .focused(focusedQuestionId, equals: props.id)
