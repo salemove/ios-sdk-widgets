@@ -1,87 +1,74 @@
 import UIKit
 
 extension AlertViewController {
-    func makeLiveObservationAlertView(
+    func makeLiveObservationAlertContent(
         with conf: ConfirmationAlertConfiguration,
         link1: @escaping (WebViewController.Link) -> Void,
         link2: @escaping (WebViewController.Link) -> Void,
         accepted: @escaping @MainActor () async -> Void,
         declined: @escaping @MainActor () async -> Void
-    ) -> AlertView {
-        let alertView = viewFactory.makeAlertView()
-        alertView.title = conf.title
-        alertView.message = conf.message
-        alertView.showsPoweredBy = conf.showsPoweredBy
-        alertView.showsCloseButton = false
+    ) -> AlertContent {
+        var content = AlertContent(
+            title: conf.title,
+            message: conf.message,
+            showsPoweredBy: conf.showsPoweredBy
+        )
 
         let alertStyle = viewFactory.theme.alert
-        var declineButtonStyle = alertStyle.negativeAction
-        declineButtonStyle.title = conf.negativeTitle
-        declineButtonStyle.accessibility.hint = conf.negativeAccessibilityHint
+        let (declineButtonStyle, acceptButtonStyle) = actionStyles(
+            for: conf,
+            negative: alertStyle.negativeAction
+        )
 
-        var acceptButtonStyle = alertStyle.positiveAction
-        acceptButtonStyle.title = conf.positiveTitle
-        acceptButtonStyle.accessibility.hint = conf.positiveAccessibilityHint
+        content.linkButtons = [
+            linkButton(
+                for: conf.firstLinkButtonUrl,
+                style: alertStyle.firstLinkAction,
+                action: .init(closure: link1)
+            ),
+            linkButton(
+                for: conf.secondLinkButtonUrl,
+                style: alertStyle.secondLinkAction,
+                action: .init(closure: link2)
+            )
+        ].compactMap { $0 }
 
-        if let firstLinkButton = linkButton(
-            for: conf.firstLinkButtonUrl,
-            style: alertStyle.firstLinkAction,
-            action: .init(closure: link1)
-        ) {
-            alertView.addLinkButton(firstLinkButton)
-        }
-
-        if let secondLinkButton = linkButton(
-            for: conf.secondLinkButtonUrl,
-            style: alertStyle.secondLinkAction,
-            action: .init(closure: link2)
-        ) {
-            alertView.addLinkButton(secondLinkButton)
-        }
-
-        let declineButton = ActionButton(
-            props: .init(
-                style: declineButtonStyle,
-                tap: .async(
-                    .init { [weak self] in
-                        await self?.dismissThenPerform(declined)
-                    }
-                )
+        let declineButton = ActionButton.Props(
+            style: declineButtonStyle,
+            tap: .async(
+                .init { [weak self] in
+                    await self?.dismissThenPerform(declined)
+                }
             )
         )
 
-        let acceptButton = ActionButton(
-            props: .init(
-                style: acceptButtonStyle,
-                tap: .async(
-                    .init { [weak self] in
-                        await self?.dismissThenPerform(accepted)
-                    }
-                )
+        let acceptButton = ActionButton.Props(
+            style: acceptButtonStyle,
+            tap: .async(
+                .init { [weak self] in
+                    await self?.dismissThenPerform(accepted)
+                }
             )
         )
-        alertView.addActionView(declineButton)
-        alertView.addActionView(acceptButton)
+        content.actions = [declineButton, acceptButton]
 
-        return alertView
+        return content
     }
 
     private func linkButton(
         for url: String?,
         style: ActionButtonStyle,
         action: Command<(WebViewController.Link)>
-    ) -> ActionButton? {
+    ) -> ActionButton.Props? {
         guard !style.title.isEmpty,
               let buttonUrlString = url,
               let buttonUrl = URL(string: buttonUrlString)
         else { return nil }
-        return ActionButton(
-            props: .init(
-                style: style,
-                height: 45,
-                tap: .sync(
-                    .init { action((title: style.title, url: buttonUrl)) }
-                )
+        return ActionButton.Props(
+            style: style,
+            height: 45,
+            tap: .sync(
+                .init { action((title: style.title, url: buttonUrl)) }
             )
         )
     }
