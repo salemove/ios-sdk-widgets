@@ -75,8 +75,10 @@ final class SecureConversationsWelcomeScreenDynamicTypeFontTests: SnapshotTestCa
         uploads: [SecureConversations.FileUploadView.Props] = [],
         warningMessage: String = ""
     ) -> SecureConversations.WelcomeViewSwiftUI.Props {
-        .init(
-            style: theme,
+        var style = theme
+        style.header.backButton = Theme.mock().chat.header.backButton
+        return .init(
+            style: style,
             checkMessageButtonTap: .nop,
             filePickerButton: .init(isEnabled: true, tap: .nop),
             sendMessageButton: .active(.nop),

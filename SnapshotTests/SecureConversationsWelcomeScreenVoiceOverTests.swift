@@ -45,18 +45,6 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
         viewController.assertSnapshot(as: .accessibilityImage)
     }
 
-    func test_welcomeViewWithHeaderBackButton() {
-        var style = theme.secureConversationsWelcome
-        style.header.backButton = theme.chat.header.backButton
-        let props = Self.makeWelcomeProps(theme: style)
-        let viewController = SecureConversations.WelcomeViewController(
-            viewModel: .init(environment: .mock, availability: .mock()),
-            props: props,
-            environment: .mock()
-        )
-        viewController.assertSnapshot(as: .accessibilityImage)
-    }
-
     // MARK: - Helpers
 
     func uploadedFileProps() -> SecureConversations.FileUploadView.Props {
@@ -84,8 +72,10 @@ final class SecureConversationsWelcomeScreenVoiceOverTests: SnapshotTestCase {
         uploads: [SecureConversations.FileUploadView.Props] = [],
         warningMessage: String = ""
     ) -> SecureConversations.WelcomeViewSwiftUI.Props {
-        .init(
-            style: theme,
+        var style = theme
+        style.header.backButton = Theme.mock().chat.header.backButton
+        return .init(
+            style: style,
             checkMessageButtonTap: .nop,
             filePickerButton: .init(isEnabled: true, tap: .nop),
             sendMessageButton: .active(.nop),
