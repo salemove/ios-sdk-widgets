@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: ios-core-change-local
+expected_outcome: |
+  Builds against the local ios-sdk checkout with scripts/local-core, resolves packages, records the Core branch and commit, and restores the previous local-core state at the end.

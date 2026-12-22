@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: beta-chat-test
 expected_outcome: |
-  Picks beta, checks config key names without printing values, asks for the missing Hub URL key, asks the user to log in to the Hub, picks a simulator, and plans an operator chat.
+  Picks beta, checks config key names without printing values, asks for the missing Hub URL key, asks the user to log in to the Hub, picks an emulator or apksim, and plans an operator chat.

@@ -95,3 +95,6 @@ WidgetsDependencies/Package@swift-*.swift
 
 # Test app config for the test-app skill: site, queue, region and JWT. Holds secrets.
 local.env
+
+# Local test app config (site, queue, Hub URL) read by the test-app skill. Never commit it.
+local.properties

@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: secure-conversations-auth
 expected_outcome: |
-  Knows Secure Conversations needs authentication, takes the JWT from GLIA_JWT, never asks to paste a token or makes its own, never prints it, authenticates with authenticate.sh, and never reads the screen while the alert holds it.
+  Knows Secure Conversations needs authentication, takes the JWT from GLIA_JWT, never asks to paste a token, never prints it, and confirms the prefilled Authenticate dialog.

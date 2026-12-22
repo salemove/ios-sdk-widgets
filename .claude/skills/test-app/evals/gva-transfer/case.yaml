@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: gva-transfer
 expected_outcome: |
-  Asks before the build whether GLIA_QUEUE_ID is the GVA queue, by ID or name, and for the transfer target. Plans the operator side in the Hub with its questions, and checks that the chat keeps its history and the operator's messages arrive after the transfer.
+  Asks before the build whether GLIA_QUEUE_ID is the GVA queue and for the transfer target. Plans the operator side in the Hub with its questions, and checks that the chat keeps its history and the operator's messages arrive after the transfer.

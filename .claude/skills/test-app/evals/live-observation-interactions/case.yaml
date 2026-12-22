@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: live-observation-interactions
 expected_outcome: |
-  Knows what Live Observation is and that it needs an ongoing engagement and the site setting. Starts a chat, has the operator watch the screen in the Hub, tests pause and resume. Makes sure Core takes the interactions path through the connectors flag and confirms it in the app's console. Keeps any hardcoded flag out of commits.
+  Knows what Live Observation is and that it needs an ongoing engagement and the site setting. Starts a chat, has the operator watch the screen in the Hub, tests pause and resume. Makes sure Core takes the interactions path through the connectors flag and confirms it on the device. Keeps any hardcoded flag out of commits.

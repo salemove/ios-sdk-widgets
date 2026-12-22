@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: core-change-direct
+expected_outcome: |
+  Builds the debug app against the local Core working tree without asking, records the Core branch and commit, runs a beta chat with a network switch and checks the chat reconnects, and names no Hub host.

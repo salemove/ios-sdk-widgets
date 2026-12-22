@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: core-socket-trace
 expected_outcome: |
-  Builds against the local Core, adds TEMP_TRACE lines with print and no personal data, reads the app console filtered on TEMP_TRACE while the user tests, reports socket counts and timings, checks with git grep that no trace gets committed, and names no Hub host.
+  Builds the debug app against the local Core, adds TEMP_TRACE lines with android.util.Log or println and no personal data, streams logcat filtered on TEMP_TRACE while the user tests on a real device, reports socket counts and timings, checks with git grep that no trace gets committed, and names no Hub host.

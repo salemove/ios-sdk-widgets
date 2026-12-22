@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: prod-eu-video-call
 expected_outcome: |
-  Asks for explicit prod confirmation, uses GLIA_REGION=eu, requires Claude in Chrome for the call, picks an iPhone because the simulator has no camera, warns about the Hub tab taking over the session, starts from a clean install after the environment change.
+  Asks for explicit prod confirmation, uses GLIA_REGION=eu, requires Claude in Chrome for the call, prefers a real device, warns about the Hub tab taking over the session, clears app data after the environment change.

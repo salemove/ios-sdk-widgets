@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Prints the platform of the repo this skill runs in: ios or android.
+# Usage: platform [<repo dir>]. Without a directory it looks at the repo this skill is installed in.
+# Rules, first match wins:
+#   1. TEST_APP_PLATFORM, when set.
+#   2. An Xcode workspace, an Xcode project or Package.swift in the repo root -> ios.
+#      settings.gradle(.kts) or build.gradle(.kts) in the repo root -> android.
+# Exit: 0 printed, 3 not recognised or both kinds found.
+set -uo pipefail
+
+name="${TEST_APP_PLATFORM:-}"
+if [ -z "$name" ]; then
+  dir="${1:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null)}"
+  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || echo "$dir")"
+  ios=0 android=0
+  compgen -G "$root/*.xcworkspace" >/dev/null && ios=1
+  compgen -G "$root/*.xcodeproj" >/dev/null && ios=1
+  [ -f "$root/Package.swift" ] && ios=1
+  compgen -G "$root/settings.gradle*" >/dev/null && android=1
+  compgen -G "$root/build.gradle*" >/dev/null && android=1
+  case "$ios$android" in
+    10) name=ios ;;
+    01) name=android ;;
+    11) echo "platform: the repo looks like both iOS and Android. Set TEST_APP_PLATFORM." >&2; exit 3 ;;
+    *) echo "platform: the repo is neither iOS nor Android. Set TEST_APP_PLATFORM." >&2; exit 3 ;;
+  esac
+fi
+case "$name" in
+  ios|android) echo "$name" ;;
+  *) echo "platform: unknown platform '$name'" >&2; exit 3 ;;
+esac
