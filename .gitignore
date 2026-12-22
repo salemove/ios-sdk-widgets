@@ -92,3 +92,6 @@ WidgetsDependencies/Package@swift-*.swift
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Test app config for the test-app skill: site, queue, region and JWT. Holds secrets.
+local.env

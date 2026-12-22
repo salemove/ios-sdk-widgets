@@ -38,6 +38,19 @@ scripts/local-core status
 
 After switching, resolve packages again (File > Packages > Resolve Package Versions) and clean the build folder.
 
+### Testing the app with an agent
+
+The `test-app` Claude skill builds GliaTestApp, runs it on a simulator and drives it with [AXe](https://github.com/cameroncooke/AXe):
+
+```sh
+brew install cameroncooke/axe/axe
+brew pin axe
+```
+
+We pin AXe because it comes from a third-party tap with a single maintainer. Upgrade it only after reading the release notes.
+
+The skill reads the test site from `local.env` at the repository root (gitignored), or from environment variables of the same names: `GLIA_SITE_ID`, `GLIA_QUEUE_ID`, `GLIA_REGION`, `GLIA_JWT` and `GLIA_HUB_URL`. Create `local.env` in a terminal or a text editor, not in Xcode. Xcode adds a new file to the selected target, and the app would then carry the secrets. It starts with `.claude/skills/test-app/scripts/check-env.sh`, which you can also run yourself. To authenticate, it runs `.claude/skills/test-app/scripts/authenticate.sh`, which types `GLIA_JWT` into the app's JWT alert and prints only its status.
+
 ## Swift Package Manager
 
 To integrate `GliaWidgets` into your project via [Swift Package Manager](https://www.swift.org/package-manager/), add the following dependency: `https://github.com/salemove/ios-sdk-widgets`

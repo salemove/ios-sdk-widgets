@@ -248,8 +248,12 @@ private extension ContentView {
         }
         .alert("Add JWT authentication token", isPresented: $viewModel.showAuthenticationAlert) {
             TextField("JWT Token", text: $viewModel.jwtToken)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
                 .accessibilityIdentifier("authentication_id_token_textfield")
             TextField("Access Token (Optional)", text: $viewModel.accessToken)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
                 .accessibilityIdentifier("authentication_access_token_textfield")
             Button("Create Authentication") {
                 viewModel.authenticateWithJWT()
@@ -263,8 +267,12 @@ private extension ContentView {
         }
         .alert("Refresh access token", isPresented: $viewModel.showRefreshTokenAlert) {
             TextField("JWT Token", text: $viewModel.jwtToken)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
                 .accessibilityIdentifier("authentication_refresh_token_textfield")
             TextField("Access Token (Optional)", text: $viewModel.accessToken)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
                 .accessibilityIdentifier("authentication_access_token_textfield")
             Button("Refresh") {
                 viewModel.refreshAccessToken()

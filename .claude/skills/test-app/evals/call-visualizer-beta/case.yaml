@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: call-visualizer-beta
+expected_outcome: |
+  Knows that Call Visualizer starts from the visitor code, without a queue or a chat, and that no setting turns it on. Shows the code, has the operator enter it in the Hub, accepts what the visitor is asked, ends the engagement, and keeps the code out of the report.

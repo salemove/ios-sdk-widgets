@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: core-change-local
+expected_outcome: |
+  Builds against the local Core checkout without asking, resolves packages again and checks that the build compiled Core sources, records the Core branch and commit, runs a beta chat with a network switch and checks the chat reconnects, and names no Hub host.

@@ -43,9 +43,10 @@ Snapshot tests, the device build and running the app are in the `verify` skill.
   MCP server. The CLI returns far less text per ticket.
 - Confluence: the Atlassian MCP server, which reads page content better.
 - GitHub: the `gh` CLI.
-- Simulator: mobile-mcp. Use the `GliaTestApp` scheme
-  (`com.glia.GliaTestApp`). The legacy `TestingApp` is only for changes to
-  `TestingApp/` itself or flows GliaTestApp lacks; say so when you fall back.
+- Simulator: the `test-app` skill builds, launches and tests `GliaTestApp`
+  (`com.glia.GliaTestApp`) with AXe, and falls back to mobile-mcp. The legacy
+  `TestingApp` is only for changes to `TestingApp/` itself or flows GliaTestApp
+  lacks; say so when you fall back.
 
 ## Platform Services
 

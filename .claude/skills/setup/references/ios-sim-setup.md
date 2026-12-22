@@ -4,6 +4,8 @@ This guide covers setting up Mobile MCP for Claude Code to interact with iOS sim
 
 ## Overview
 
+To build, launch and test GliaTestApp, use the `test-app` skill (`.claude/skills/test-app/SKILL.md`). It drives the simulator with AXe and uses mobile-mcp only as a fallback.
+
 Claude has direct access to iOS Simulators via the **Mobile MCP** server for:
 - Listing available simulators and devices
 - Taking screenshots of simulator screens
@@ -135,8 +137,7 @@ Find elements with "Start Chat" in their label
 
 ### You Must Manually:
 1. **Boot the simulator** before using MCP
-   - Open Simulator.app, or
-   - Use: `open -a Simulator`
+   - Run `xcrun simctl boot <UDID>`, then show it with `open -a Simulator` (Xcode 26) or `open /Applications/Xcode.app/Contents/Applications/DeviceHub.app` (Xcode 27, which has no Simulator app)
 
 2. **Install your app** on the simulator before launching
    - Build from Xcode, or
@@ -153,8 +154,7 @@ Find elements with "Start Chat" in their label
 
 ### Before Using MCP
 1. **Boot a simulator:**
-   - Option A: Open Simulator.app
-   - Option B: `open -a Simulator`
+   - `xcrun simctl boot <UDID>`, then open the viewer: `open -a Simulator` on Xcode 26, `open /Applications/Xcode.app/Contents/Applications/DeviceHub.app` on Xcode 27
 
 2. **Install your app** (if not already installed):
    ```bash
@@ -190,7 +190,7 @@ Find elements with "Start Chat" in their label
 
 **Fix:** Boot a simulator first:
 ```bash
-open -a Simulator
+xcrun simctl boot <UDID>
 ```
 
 ### Error: "App not found"
