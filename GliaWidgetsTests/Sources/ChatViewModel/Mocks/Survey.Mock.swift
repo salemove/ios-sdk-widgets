@@ -8,7 +8,8 @@ extension CoreSdkClient.Survey {
         name: String = "mock",
         title: String = "mock",
         type: String = "visitor",
-        siteId: String = "mock"
+        siteId: String = "mock",
+        questions: [[String: Any]] = []
     ) throws -> Self {
         let data = try JSONSerialization.data(withJSONObject: [
             "id": id,
@@ -17,7 +18,7 @@ extension CoreSdkClient.Survey {
             "title": title,
             "type": type,
             "siteId": siteId,
-            "questions": []
+            "questions": questions
         ])
         return try JSONDecoder().decode(CoreSdkClient.Survey.self, from: data)
     }

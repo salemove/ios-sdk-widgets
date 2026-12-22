@@ -285,6 +285,7 @@
 		58B15D0731ACAD45576E6336 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C3EF4299F8DD4E0D17D4024D /* UIKit.framework */; };
 		5D760A375D7E9EA0804053FA /* FilePreviewViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2E7C763ADBDFCE99E3DD9F9 /* FilePreviewViewTests.swift */; };
 		5E7A1C0B2F00000100A1B2C3 /* SurveyViewControllerPropsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7A1C0A2F00000100A1B2C3 /* SurveyViewControllerPropsTests.swift */; };
+		5E7A1C1B2F00000100A1B2C3 /* SurveyInputQuestionViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7A1C1A2F00000100A1B2C3 /* SurveyInputQuestionViewTests.swift */; };
 		6B2BFCE2274297F100B68506 /* SettingsSwitchCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B2BFCE1274297F100B68506 /* SettingsSwitchCell.swift */; };
 		6B48213E2735873300F2900A /* Feature.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B48213D2735873300F2900A /* Feature.swift */; };
 		6E60DD5627146C9D001422EF /* AlertViewController+SingleAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E60DD5527146C9D001422EF /* AlertViewController+SingleAction.swift */; };
@@ -1442,6 +1443,7 @@
 		5451A0012E8C1A2B3C4D5E6F /* ChatViewModelTests+AttachmentButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatViewModelTests+AttachmentButton.swift"; sourceTree = "<group>"; };
 		5762A0012EE8000000C5762A /* WeakReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeakReference.swift; sourceTree = "<group>"; };
 		5E7A1C0A2F00000100A1B2C3 /* SurveyViewControllerPropsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyViewControllerPropsTests.swift; sourceTree = "<group>"; };
+		5E7A1C1A2F00000100A1B2C3 /* SurveyInputQuestionViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyInputQuestionViewTests.swift; sourceTree = "<group>"; };
 		607C658A55650F5A339497C0 /* SecureConversations.TranscriptModel.OlderHistory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SecureConversations.TranscriptModel.OlderHistory.swift; sourceTree = "<group>"; };
 		6B2BFCE1274297F100B68506 /* SettingsSwitchCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSwitchCell.swift; sourceTree = "<group>"; };
 		6B48213D2735873300F2900A /* Feature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feature.swift; sourceTree = "<group>"; };
@@ -4683,6 +4685,7 @@
 			children = (
 				8497C1E62E0952E200FE1F1F /* SingleChoiceQuestionView */,
 				5E7A1C0A2F00000100A1B2C3 /* SurveyViewControllerPropsTests.swift */,
+				5E7A1C1A2F00000100A1B2C3 /* SurveyInputQuestionViewTests.swift */,
 			);
 			path = Survey;
 			sourceTree = "<group>";
@@ -6996,6 +6999,7 @@
 				84520BED2B19FD3000F97617 /* CallVisualizerTests+LO.swift in Sources */,
 				8497C1E82E0952F300FE1F1F /* SingleChoiceQuestionViewTests.swift in Sources */,
 				5E7A1C0B2F00000100A1B2C3 /* SurveyViewControllerPropsTests.swift in Sources */,
+				5E7A1C1B2F00000100A1B2C3 /* SurveyInputQuestionViewTests.swift in Sources */,
 				9A19927027D3BCAE00161AAE /* GCD.Failing.swift in Sources */,
 				215A25982CABC7DF0013023E /* EngagementLauncherTests.swift in Sources */,
 				3142696A29FFB712003DF62E /* Interactor.Failing.swift in Sources */,
