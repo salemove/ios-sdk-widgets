@@ -7,7 +7,7 @@ extension SecureConversations.FileUploadListView {
 }
 
 extension SecureConversations.FileUploadListView.Environment {
-    static func create(with environment: SecureConversations.WelcomeView.Environemnt) -> Self {
+    static func create(with environment: SecureConversations.WelcomeViewSwiftUI.Environment) -> Self {
         .init(uiScreen: environment.uiScreen)
     }
 

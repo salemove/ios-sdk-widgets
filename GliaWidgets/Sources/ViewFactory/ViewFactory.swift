@@ -100,11 +100,4 @@ class ViewFactory {
             environment: .create(with: environment)
         )
     }
-
-    func makeSecureConversationsWelcomeView(
-        props: SecureConversations.WelcomeView.Props,
-        environment: SecureConversations.WelcomeView.Environemnt
-    ) -> SecureConversations.WelcomeView {
-        return .init(props: props, environment: environment)
-    }
 }

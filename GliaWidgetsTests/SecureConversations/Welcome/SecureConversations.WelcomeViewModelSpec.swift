@@ -63,9 +63,7 @@ extension SecureConversationsWelcomeViewModelTests {
             }
         }
 
-        if case .welcome(let props) = viewModel.props() {
-            props.checkMessageButtonTap.execute()
-        }
+        viewModel.props().checkMessageButtonTap.execute()
 
         XCTAssertEqual(isCalled, true)
     }
@@ -267,10 +265,6 @@ extension SecureConversationsWelcomeViewModelTests {
         }
     }
 
-    func testReportChangeIsCalledOnMessageInputStateChange() {
-        executeReportChangeEvent { viewModel.messageInputState = .active }
-    }
-
     func testReportChangeIsCalledOnSendMessageRequestStateChange() {
         executeReportChangeEvent { viewModel.sendMessageRequestState = .loading }
     }
@@ -298,21 +292,15 @@ extension SecureConversationsWelcomeViewModelTests {
 extension SecureConversationsWelcomeViewModelTests {
     func testWarningMessageWithinLimit() {
         viewModel.messageText = ""
-        if case .welcome(let props) = viewModel.props() {
-            props.checkMessageButtonTap.execute()
-            XCTAssertTrue(props.warningMessage.text.isEmpty)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        props.checkMessageButtonTap.execute()
+        XCTAssertTrue(props.warningMessage.isEmpty)
     }
 
     func testWarningMessageOutsideLimit() {
         viewModel.messageText = String(repeating: "a", count: 10001)
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertTrue(!props.warningMessage.text.isEmpty)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertTrue(!props.warningMessage.isEmpty)
     }
 
     @MainActor
@@ -369,63 +357,15 @@ extension SecureConversationsWelcomeViewModelTests {
     }
 
     func testFilePickerButtonIsNotAvailable() {
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertNil(props.filePickerButton)
-        } else {
-            XCTFail()
-        }
-    }
-
-    func testMessageTextViewPropsActive() {
-        viewModel.messageInputState = .active
-
-        if case .welcome(let props) = viewModel.props() {
-            if case .active = props.messageTextViewProps {
-                XCTAssertTrue(true)
-            } else {
-                XCTFail()
-            }
-        } else {
-            XCTFail()
-        }
-    }
-
-    func testMessageTextViewPropsNormal() {
-        viewModel.messageInputState = .normal
-
-        if case .welcome(let props) = viewModel.props() {
-            if case .normal = props.messageTextViewProps {
-                XCTAssertTrue(true)
-            } else {
-                XCTFail()
-            }
-        } else {
-            XCTFail()
-        }
-    }
-
-    func testMessageTextViewPropsDisabled() {
-        viewModel.messageInputState = .disabled
-
-        if case .welcome(let props) = viewModel.props() {
-            if case .disabled = props.messageTextViewProps {
-                XCTAssertTrue(true)
-            } else {
-                XCTFail()
-            }
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertNil(props.filePickerButton)
     }
 
     func testSendMessageButtonStateUnavailable() {
         viewModel.availabilityStatus = .unavailable(.unauthenticated)
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertNil(props.sendMessageButton)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertNil(props.sendMessageButton)
     }
 
     func testSendMessageButtonStateFileUploads() {
@@ -439,11 +379,8 @@ extension SecureConversationsWelcomeViewModelTests {
         fileUpload.startUpload()
         viewModel.fileUploadListModel.environment.uploader.uploads = [fileUpload]
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertEqual(props.sendMessageButton, .disabled)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertEqual(props.sendMessageButton, .disabled)
     }
 
     func testSendMessageButtonStateInProgressFileUpload() {
@@ -452,22 +389,16 @@ extension SecureConversationsWelcomeViewModelTests {
         fileUpload.startUpload()
         viewModel.fileUploadListModel.environment.uploader.uploads = [fileUpload]
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertEqual(props.sendMessageButton, .disabled)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertEqual(props.sendMessageButton, .disabled)
     }
 
     func testSendMessageButtonStateEmptyText() {
         viewModel.availabilityStatus = .available(.queues(queueIds: []))
         viewModel.messageText = ""
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertEqual(props.sendMessageButton, .disabled)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertEqual(props.sendMessageButton, .disabled)
     }
 
     func testSendMessageButtonStateSuccessfulUpload() {
@@ -475,11 +406,8 @@ extension SecureConversationsWelcomeViewModelTests {
         viewModel.fileUploadListModel.environment.uploader = FileUploader(maximumUploads: 100, environment: .mock)
         viewModel.messageText = ""
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertEqual(props.sendMessageButton, .disabled)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertEqual(props.sendMessageButton, .disabled)
     }
 
     func testSendMessageButtonStateNoQueues() {
@@ -488,11 +416,8 @@ extension SecureConversationsWelcomeViewModelTests {
         viewModel.fileUploadListModel.environment.uploader = FileUploader(maximumUploads: 100, environment: .mock)
         viewModel.environment.queueIds = []
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertEqual(props.sendMessageButton, .disabled)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertEqual(props.sendMessageButton, .disabled)
     }
 
     func testSendMessageButtonStateLoadingMessageRequestState() {
@@ -502,11 +427,8 @@ extension SecureConversationsWelcomeViewModelTests {
         viewModel.environment.queueIds = [""]
         viewModel.sendMessageRequestState = .loading
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertEqual(props.sendMessageButton, .loading)
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertEqual(props.sendMessageButton, .loading)
     }
 
     func testSendMessageButtonStateWaitingMessageRequestState() {
@@ -516,11 +438,8 @@ extension SecureConversationsWelcomeViewModelTests {
         viewModel.environment.queueIds = [""]
         viewModel.sendMessageRequestState = .waiting
 
-        if case .welcome(let props) = viewModel.props() {
-            XCTAssertEqual(props.sendMessageButton, .active(viewModel.sendMessageCommand))
-        } else {
-            XCTFail()
-        }
+        let props = viewModel.props()
+        XCTAssertEqual(props.sendMessageButton, .active(viewModel.sendMessageCommand))
     }
 }
 
@@ -890,11 +809,7 @@ private extension SecureConversationsWelcomeViewModelTests {
         model.delegate = nil
     }
 
-    func filePickerButton(of model: WelcomeViewModel) -> SecureConversations.WelcomeView.Props.FilePickerButton? {
-        guard case .welcome(let props) = model.props() else {
-            XCTFail("Expected welcome props")
-            return nil
-        }
-        return props.filePickerButton
+    func filePickerButton(of model: WelcomeViewModel) -> SecureConversations.WelcomeViewSwiftUI.Props.FilePickerButton? {
+        model.props().filePickerButton
     }
 }
