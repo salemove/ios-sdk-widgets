@@ -85,6 +85,27 @@ Versions, binary target URLs and checksums in `Package.swift`,
 `GliaWidgets/StaticValues.swift` are set by the release workflows. Change them
 only when that is the task.
 
+## Worktrees
+
+- A worktree of this repo goes to `../worktrees/<task>/ios-sdk-widgets`,
+  counted from the main checkout: `<task>` is the ticket id in lower case
+  (`mob-1234`) or a short task name. A hook blocks `git worktree add` to any
+  other path. When the task also needs ios-sdk, its worktree goes in the same
+  `<task>` folder, so that `scripts/local-core enable` here finds this ticket's
+  Core at `../ios-sdk` and not the main checkout.
+- New work starts from `development`. Fetch it, then name the branch and the
+  base: `git fetch origin development`, then
+  `git worktree add <path> -b MOB-1234-short-name origin/development`. The hook
+  blocks a new branch from any other base, and the bare form, where git names
+  the branch `ios-sdk-widgets` and starts from whatever is checked out here. To
+  continue a branch that exists, name it after the path without `-b`. A branch
+  from another base, such as a hotfix from a release branch, is the engineer's
+  to create.
+- Never in a temp folder and never next to the main checkout: those were
+  mistaken for clones and left behind.
+- Do not remove a worktree that has uncommitted changes. Say what is in it and
+  let the engineer decide; `git worktree remove --force` is denied.
+
 ## Snapshot tests
 
 Reference images are in a separate repository (`ios-widgets-snapshots`, Git

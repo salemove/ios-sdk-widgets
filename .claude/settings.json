@@ -20,6 +20,12 @@
             "command": "bash",
             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-commit-check.sh"],
             "timeout": 1800
+          },
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/worktree-location.sh"],
+            "timeout": 10
           }
         ]
       }
@@ -88,6 +94,12 @@
       "Bash(git add --all*)",
       "Bash(git add .)",
       "Bash(git add . *)",
+      "Bash(git worktree remove --force*)",
+      "Bash(git worktree remove -f*)",
+      "Bash(git worktree remove * --force*)",
+      "Bash(git worktree remove * -f*)",
+      "Bash(git -C * worktree remove *--force*)",
+      "Bash(git -C * worktree remove * -f*)",
       "Bash(git add .claude)",
       "Bash(git add .claude/)",
       "Bash(git add .claude/skills)",
