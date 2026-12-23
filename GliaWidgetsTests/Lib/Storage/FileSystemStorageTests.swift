@@ -4,9 +4,9 @@ import XCTest
 class FileSystemStorageTests: XCTestCase {
     func test_init_createsDirectoryWithExpectedParams() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         var resultCreateDirUrl = URL(fileURLWithPath: "/")
         var shouldCreateIntermDirs = false
@@ -21,7 +21,7 @@ class FileSystemStorageTests: XCTestCase {
         var env = FileSystemStorage.Environment.failing
         env.fileManager = fileManager
         _ = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             environment: env
         )
 
@@ -32,9 +32,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_deinit_deletesFilesIfExpired() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
         let expectedFile = "file.mock"
@@ -60,13 +60,13 @@ class FileSystemStorageTests: XCTestCase {
         env.date = { nowDate }
 
         var fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .seconds(.zero),
             environment: env
         )
 
         fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             environment: env
         )
 
@@ -77,9 +77,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_deinit_leavesFilesUntouchedIfNotExpired() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
         let expectedFile = "file.mock"
@@ -93,7 +93,7 @@ class FileSystemStorageTests: XCTestCase {
             [FileAttributeKey.creationDate: fileDate]
         }
         var isRemoveCalled = false
-        fileManager.removeItemAtPath = { item in
+        fileManager.removeItemAtPath = { _ in
             isRemoveCalled = true
         }
 
@@ -102,13 +102,13 @@ class FileSystemStorageTests: XCTestCase {
         env.date = { nowDate }
 
         var fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .seconds(.zero),
             environment: env
         )
 
         fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             environment: env
         )
         _ = fileStorage
@@ -117,9 +117,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_storeDataForKeyRemovesExistingFileAndWriteDataToFileUrl() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -127,7 +127,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -159,9 +159,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_storeDataForKeyCreatesDirectoryForKeyIfNeeded() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -169,7 +169,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -180,7 +180,7 @@ class FileSystemStorageTests: XCTestCase {
             return false
         }
 
-        var expectedCreateDirUrl = URL.mockFilePath
+        var expectedCreateDirUrl = URL.attachmentsTestRoot
         var createIntermediateDirs = false
         var fileAttribs: [FileAttributeKey: Any]? = [:]
 
@@ -200,9 +200,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_storeFromUrlForKeyRemovesExistingFileAndCopiesFileToPath() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -210,7 +210,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -220,7 +220,7 @@ class FileSystemStorageTests: XCTestCase {
         let expectedKey = "mockFileKey"
         let expectedFileUrl = expectedDirUrl.appendingPathComponent(expectedKey)
         var copiedPathResult = ""
-        var removedUrlResult = URL.mockFilePath
+        var removedUrlResult = URL.attachmentsTestRoot
         fileStorage.environment.fileManager.removeItemAtUrl = { url in
             removedUrlResult = url
         }
@@ -236,9 +236,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_storeFromUrlForKeyCreatesIntermediateDirsForFilePathIfNeeded() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -246,7 +246,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -256,7 +256,7 @@ class FileSystemStorageTests: XCTestCase {
         let expectedKey = "mockFileKey"
         let expectedFileUrl = expectedDirUrl.appendingPathComponent(expectedKey)
         var copiedPathResult = ""
-        var resultCreateDirUrl = URL.mockFilePath
+        var resultCreateDirUrl = URL.attachmentsTestRoot
         var shouldCreateIntemediate = false
         var fileAttribs: [FileAttributeKey: Any]? = [:]
         fileStorage.environment.fileManager.createDirectoryAtUrlWithIntermediateDirectories = { url, shouldCreate, attribs in
@@ -278,9 +278,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_urlForKeyReturnsExpectedUrl() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -288,7 +288,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -299,9 +299,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_hasDataForKeyReturnsData() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -309,7 +309,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -322,9 +322,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_hasDataReturnsTrueIfFileExists() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -332,7 +332,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -344,9 +344,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_hasDataReturnsFalseIfFileDoesNotExist() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -354,7 +354,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -366,9 +366,9 @@ class FileSystemStorageTests: XCTestCase {
 
     func test_removeDataRemovesFile() {
         var fileManager = FoundationBased.FileManager.failing
-        let expectedDirUrl = URL.mockFilePath
+        let expectedDirUrl = URL.attachmentsTestRoot
         fileManager.urlsForDirectoryInDomainMask = { _, _ in
-            [expectedDirUrl]
+            [URL.cachesTestDirectory]
         }
         fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
 
@@ -376,7 +376,7 @@ class FileSystemStorageTests: XCTestCase {
         env.fileManager = fileManager
 
         let fileStorage = FileSystemStorage(
-            directory: .documents(fileManager),
+            directory: .caches(fileManager),
             expiration: .none,
             environment: env
         )
@@ -389,4 +389,115 @@ class FileSystemStorageTests: XCTestCase {
         fileStorage.removeData(for: key)
         XCTAssertEqual(fileToBeRemoved, expectedDirUrl.appendingPathComponent(key).path)
     }
+}
+
+// MARK: - Path traversal
+
+extension FileSystemStorageTests {
+    func test_rootIsGliaAttachmentsFolderInCaches() {
+        var fileManager = FoundationBased.FileManager.failing
+        var requestedDirectory: FileManager.SearchPathDirectory?
+        var requestedDomain: FileManager.SearchPathDomainMask?
+        fileManager.urlsForDirectoryInDomainMask = { directory, domain in
+            requestedDirectory = directory
+            requestedDomain = domain
+            return [URL.cachesTestDirectory]
+        }
+        var createdDirectoryUrl: URL?
+        var createsIntermediateDirectories = false
+        fileManager.createDirectoryAtUrlWithIntermediateDirectories = { url, createIntermediate, _ in
+            createdDirectoryUrl = url
+            createsIntermediateDirectories = createIntermediate
+        }
+        var env = FileSystemStorage.Environment.failing
+        env.fileManager = fileManager
+
+        _ = FileSystemStorage(directory: .caches(fileManager), environment: env)
+
+        XCTAssertEqual(requestedDirectory, .cachesDirectory)
+        XCTAssertEqual(requestedDomain, .userDomainMask)
+        XCTAssertEqual(createdDirectoryUrl?.path, "/mock/Caches/GliaWidgets/Attachments")
+        XCTAssertTrue(createsIntermediateDirectories)
+    }
+
+    func test_unsafeKeysAreRejectedWithoutTouchingFileSystem() {
+        let fileStorage = makeStorageWithFailingFileSystem()
+        let unsafeKeys = [
+            "",
+            "/",
+            "..",
+            ".",
+            "../evil",
+            "id/../../evil",
+            "id/./name",
+            "id/..",
+            "../../Library/Preferences/x.plist"
+        ]
+
+        for key in unsafeKeys {
+            XCTAssertNil(fileStorage.url(for: key), "url(for: \"\(key)\")")
+            XCTAssertFalse(fileStorage.hasData(for: key), "hasData(for: \"\(key)\")")
+            XCTAssertNil(fileStorage.data(for: key), "data(for: \"\(key)\")")
+            fileStorage.store(Data(), for: key)
+            fileStorage.store(from: URL.attachmentsTestRoot, for: key)
+            fileStorage.removeData(for: key)
+        }
+    }
+
+    func test_nestedSafeKeyResolvesUnderRoot() {
+        let root = URL.attachmentsTestRoot
+        let fileStorage = makeStorageWithFailingFileSystem()
+
+        XCTAssertEqual(
+            fileStorage.url(for: "fileId/name.png"),
+            root
+                .appendingPathComponent("fileId", isDirectory: true)
+                .appendingPathComponent("name.png")
+        )
+    }
+
+    func test_namesContainingDotsAreAllowed() {
+        let root = URL.attachmentsTestRoot
+        let fileStorage = makeStorageWithFailingFileSystem()
+
+        XCTAssertEqual(
+            fileStorage.url(for: "id/my..file.png"),
+            root
+                .appendingPathComponent("id", isDirectory: true)
+                .appendingPathComponent("my..file.png")
+        )
+        XCTAssertEqual(
+            fileStorage.url(for: "id/.hidden"),
+            root
+                .appendingPathComponent("id", isDirectory: true)
+                .appendingPathComponent(".hidden")
+        )
+    }
+}
+
+private extension FileSystemStorageTests {
+    func makeStorageWithFailingFileSystem() -> FileSystemStorage {
+        var fileManager = FoundationBased.FileManager.failing
+        fileManager.urlsForDirectoryInDomainMask = { _, _ in [URL.cachesTestDirectory] }
+        fileManager.createDirectoryAtUrlWithIntermediateDirectories = { _, _, _ in }
+
+        var env = FileSystemStorage.Environment.failing
+        env.fileManager = fileManager
+
+        let fileStorage = FileSystemStorage(
+            directory: .caches(fileManager),
+            expiration: .none,
+            environment: env
+        )
+        fileStorage.environment.fileManager = .failing
+        fileStorage.environment.data = .failing
+        return fileStorage
+    }
+}
+
+private extension URL {
+    // `URL.mockFilePath` is relative, and appending to it drops its base on iOS,
+    // so containment checks need an absolute root.
+    static let cachesTestDirectory = URL(fileURLWithPath: "/mock/Caches", isDirectory: true)
+    static let attachmentsTestRoot = URL(fileURLWithPath: "/mock/Caches/GliaWidgets/Attachments", isDirectory: true)
 }

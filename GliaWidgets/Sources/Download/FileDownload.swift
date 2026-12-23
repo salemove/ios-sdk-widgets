@@ -41,11 +41,11 @@ class FileDownload {
     let file: ChatEngagementFile
 
     private var storageID: String? {
-        if let fileID = file.id, let fileName = file.name {
-            return "\(fileID)/\(fileName)"
-        } else {
-            return nil
-        }
+        guard
+            let fileID = file.id,
+            let fileName = file.name.flatMap(Self.storageFileName(from:))
+        else { return nil }
+        return "\(fileID)/\(fileName)"
     }
     private let storage: DataStorage
     private let environment: Environment
@@ -57,8 +57,7 @@ class FileDownload {
 
         if file.isDeleted == true {
             state.value = .error(.deleted)
-        } else if let storageID = storageID, storage.hasData(for: storageID) {
-            let url = storage.url(for: storageID)
+        } else if let storageID, storage.hasData(for: storageID), let url = storage.url(for: storageID) {
             let localFile = LocalFile(
                 with: url,
                 environment: .create(with: environment)
@@ -78,6 +77,11 @@ class FileDownload {
 
         guard let fileUrl = file.url else {
             state.value = .error(.missingFileURL)
+            return
+        }
+
+        guard let storageID, let storageUrl = storage.url(for: storageID) else {
+            state.value = .error(.generic)
             return
         }
 
@@ -106,10 +110,8 @@ class FileDownload {
 
         do {
             let fileData = try await fetchFile.startWithFile(engagementFile, progress: onProgress)
-            guard let storageID else { return }
-            let url = storage.url(for: storageID)
             let file = LocalFile(
-                with: url,
+                with: storageUrl,
                 environment: .create(with: environment)
             )
             await storage.storeInBackground(fileData.data, for: storageID)
@@ -119,6 +121,18 @@ class FileDownload {
         } catch {
             state.value = .error(.generic)
         }
+    }
+}
+
+extension FileDownload {
+    // Attachment names come from remote messages; only the last path component is safe to store.
+    static func storageFileName(from name: String) -> String? {
+        guard
+            let lastComponent = name.split(separator: "/").last.map(String.init),
+            lastComponent != ".",
+            lastComponent != ".."
+        else { return nil }
+        return lastComponent
     }
 }
 

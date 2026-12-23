@@ -146,4 +146,93 @@ class FileDownloadTests: XCTestCase {
 
         XCTAssertEqual(states.map(\.accessibilityString), strings)
     }
+
+    func test_storageFileNameKeepsOnlyLastPathComponent() {
+        let expectations: [(name: String, storageFileName: String?)] = [
+            ("../../evil.png", "evil.png"),
+            ("a/b/c.pdf", "c.pdf"),
+            ("report.pdf", "report.pdf"),
+            ("my..file.png", "my..file.png"),
+            ("dir/", "dir"),
+            ("", nil),
+            ("/", nil),
+            (".", nil),
+            ("..", nil),
+            ("x/..", nil)
+        ]
+
+        for expectation in expectations {
+            XCTAssertEqual(
+                FileDownload.storageFileName(from: expectation.name),
+                expectation.storageFileName,
+                "name: \"\(expectation.name)\""
+            )
+        }
+    }
+
+    @MainActor
+    func test_traversalNameIsStoredUnderFileIdFolder() async {
+        let stored = expectation(description: "Downloaded file stored")
+        var writtenUrl: URL?
+        var data = FoundationBased.Data.mock
+        data.writeDataToUrl = { _, url in
+            writtenUrl = url
+            stored.fulfill()
+        }
+        let storage = FileSystemStorage.mock(environment: .mock(data: data))
+        var environment = FileDownload.Environment.mock
+        environment.fetchFile = { _, _ in .mock() }
+        let download = FileDownload.mock(
+            file: .mock(id: "file", url: URL(string: "https://example.test/file"), name: "../../evil.png"),
+            storage: storage,
+            environment: environment
+        )
+
+        await download.startDownload()
+
+        await fulfillment(of: [stored], timeout: 1)
+        XCTAssertEqual(
+            writtenUrl,
+            URL.mock
+                .appendingPathComponent("GliaWidgets", isDirectory: true)
+                .appendingPathComponent("Attachments", isDirectory: true)
+                .appendingPathComponent("file", isDirectory: true)
+                .appendingPathComponent("evil.png")
+        )
+    }
+
+    @MainActor
+    func test_unusableNameFailsWithoutFetching() async {
+        await assertDownloadFailsWithoutFetching(name: "..")
+    }
+
+    @MainActor
+    func test_missingNameFailsWithoutFetching() async {
+        await assertDownloadFailsWithoutFetching(name: nil)
+    }
+}
+
+private extension FileDownloadTests {
+    @MainActor
+    func assertDownloadFailsWithoutFetching(
+        name: String?,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        var environment = FileDownload.Environment.mock
+        environment.fetchFile = { _, _ in
+            XCTFail("File must not be fetched", file: file, line: line)
+            return .mock()
+        }
+        let download = FileDownload.mock(
+            file: .mock(id: "file", url: URL(string: "https://example.test/file"), name: name),
+            environment: environment
+        )
+
+        await download.startDownload()
+
+        guard case .error(.generic) = download.state.value else {
+            return XCTFail("Expected .error(.generic), got \(download.state.value)", file: file, line: line)
+        }
+    }
 }

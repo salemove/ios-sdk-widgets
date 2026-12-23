@@ -2,7 +2,7 @@
 
 extension FileSystemStorage {
     static let failing = FileSystemStorage(
-        directory: .documents(.failing),
+        directory: .caches(.failing),
         environment: .failing
     )
 }

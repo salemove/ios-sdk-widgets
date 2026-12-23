@@ -2,16 +2,18 @@ import Foundation
 
 class FileSystemStorage: DataStorage {
     enum Directory {
-        case documents(FoundationBased.FileManager)
+        case caches(FoundationBased.FileManager)
 
         var url: URL {
             switch self {
-            case let .documents(fileManager):
+            case let .caches(fileManager):
                 let paths = fileManager.urlsForDirectoryInDomainMask(
-                        .documentDirectory,
+                        .cachesDirectory,
                         .userDomainMask
                 )
                 return paths[0]
+                    .appendingPathComponent("GliaWidgets", isDirectory: true)
+                    .appendingPathComponent("Attachments", isDirectory: true)
             }
         }
     }
@@ -41,7 +43,7 @@ class FileSystemStorage: DataStorage {
     }
 
     func store(_ data: Data, for key: String) {
-        let url = storageURL(for: key)
+        guard let url = storageURL(for: key) else { return }
 
         if !environment.fileManager.fileExistsAtPath(url.deletingPathExtension().path) {
             try? environment.fileManager.createDirectoryAtUrlWithIntermediateDirectories(
@@ -60,7 +62,7 @@ class FileSystemStorage: DataStorage {
 
     func store(from url: URL, for key: String) {
         let sourcePath = url.path
-        let targetUrl = storageURL(for: key)
+        guard let targetUrl = storageURL(for: key) else { return }
 
         if !environment.fileManager.fileExistsAtPath(targetUrl.deletingPathExtension().path) {
             try? environment.fileManager.createDirectoryAtUrlWithIntermediateDirectories(
@@ -77,41 +79,47 @@ class FileSystemStorage: DataStorage {
         try? environment.fileManager.copyItemAtPath(sourcePath, targetUrl.path)
     }
 
-    func url(for key: String) -> URL {
-        return storageURL(for: key)
+    func url(for key: String) -> URL? {
+        storageURL(for: key)
     }
 
     func data(for key: String) -> Data? {
-        let url = storageURL(for: key)
+        guard let url = storageURL(for: key) else { return nil }
         return try? environment.data.dataWithContentsOfFileUrl(url)
     }
 
     func hasData(for key: String) -> Bool {
-        let url = storageURL(for: key)
+        guard let url = storageURL(for: key) else { return false }
         return environment.fileManager.fileExistsAtPath(url.path)
     }
 
     func removeData(for key: String) {
-        let url = storageURL(for: key)
+        guard let url = storageURL(for: key) else { return }
         try? environment.fileManager.removeItemAtPath(url.path)
     }
 
-    private func storageURL(for key: String) -> URL {
-        let components = key.split(separator: "/")
-        var baseUrl = directory.url
+    // Attachment ids and names come from remote messages, so a key must never resolve outside the root.
+    private func storageURL(for key: String) -> URL? {
+        let components = key.split(separator: "/").map(String.init)
+        guard
+            let lastComponent = components.last,
+            components.allSatisfy(Self.isSafePathComponent)
+        else { return nil }
 
-        for directoryComponent in components.indices.dropLast() {
-            baseUrl = baseUrl.appendingPathComponent(
-                String(components[directoryComponent]),
-                isDirectory: true
-            )
+        let rootUrl = directory.url
+        var url = rootUrl
+        for component in components.dropLast() {
+            url.appendPathComponent(component, isDirectory: true)
         }
+        url.appendPathComponent(lastComponent)
 
-        if let lastComponent = components.last {
-            return baseUrl.appendingPathComponent(String(lastComponent))
-        } else {
-            return baseUrl.appendingPathComponent(key)
-        }
+        let rootPath = rootUrl.standardizedFileURL.path
+        guard url.standardizedFileURL.path.hasPrefix(rootPath + "/") else { return nil }
+        return url
+    }
+
+    private static func isSafePathComponent(_ component: String) -> Bool {
+        component != "." && component != ".."
     }
 
     private func createStorage() {
