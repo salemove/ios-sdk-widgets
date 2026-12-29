@@ -81,6 +81,24 @@ extension AlertManager {
         alertViewController.dismiss(animated: true)
         cleanup()
     }
+
+    /// Closes the current alert at once, without running its actions. Used when the visitor
+    /// is logged out, so the next visitor does not see or answer an alert of the previous one.
+    func reset() {
+        // Core waits for the answer to this alert, so closing it would leave `authenticate` hanging.
+        if case .requestPushNotificationsPermissions = currentAlert { return }
+        guard let alertViewController else { return }
+        // A dismissal already in progress would otherwise clean up an alert shown after the reset.
+        alertViewController.onDismissed = nil
+        if alertViewController.parent != nil {
+            alertViewController.willMove(toParent: nil)
+            alertViewController.view.removeFromSuperview()
+            alertViewController.removeFromParent()
+        } else if !alertViewController.isBeingDismissed {
+            alertViewController.presentingViewController?.dismiss(animated: false)
+        }
+        cleanup()
+    }
 }
 
 // MARK: - Private Methods

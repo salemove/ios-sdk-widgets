@@ -98,6 +98,15 @@ class FileSystemStorage: DataStorage {
         try? environment.fileManager.removeItemAtPath(url.path)
     }
 
+    /// Deletes every stored attachment. The folder itself stays, because open storages expect it to exist.
+    static func removeAllData(in directory: Directory, fileManager: FoundationBased.FileManager) {
+        let root = directory.url
+        let entries = (try? fileManager.contentsOfDirectoryAtPath(root.path)) ?? []
+        for entry in entries {
+            try? fileManager.removeItemAtPath(root.appendingPathComponent(entry).path)
+        }
+    }
+
     // Attachment ids and names come from remote messages, so a key must never resolve outside the root.
     private func storageURL(for key: String) -> URL? {
         let components = key.split(separator: "/").map(String.init)

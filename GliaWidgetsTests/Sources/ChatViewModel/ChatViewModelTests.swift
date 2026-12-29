@@ -1334,6 +1334,41 @@ class ChatViewModelTests: XCTestCase {
         XCTAssertEqual(sentMessageIds.value, expectedOrder)
     }
 
+    /// The interactor outlives a logout, so a view model kept alive by an open dialog
+    /// would send the previous visitor's pending messages to the next visitor's engagement.
+    @MainActor
+    func test_openLeaveQueueDialogDoesNotKeepPendingMessagesForNextEngagement() async {
+        let sentMessageIds = LockIsolated<[String]>([])
+        var interactorEnv = Interactor.Environment(coreSdk: .failing, queuesMonitor: .failing, gcd: .live, log: .mock)
+        interactorEnv.coreSdk.sendMessageWithMessagePayload = { payload in
+            sentMessageIds.withValue { $0.append(payload.messageId.rawValue) }
+            return .mock(id: payload.messageId.rawValue)
+        }
+        let interactor = Interactor.mock(environment: interactorEnv)
+        interactor.state = .enqueueing(.chat)
+        var viewModel: ChatViewModel? = .mock(interactor: interactor, startAction: .none)
+        weak var releasedViewModel = viewModel
+        var openDialogs: [AlertInputType] = []
+        viewModel?.engagementAction = { action in
+            if case let .showAlert(dialog) = action {
+                openDialogs.append(dialog)
+            }
+        }
+        viewModel?.setPendingMessagesForTesting([.mock()])
+        await viewModel?.navigationEvent(.closeTapped)
+        XCTAssertEqual(openDialogs.count, 1)
+
+        viewModel = nil
+        interactor.cleanup()
+        interactor.setCurrentEngagement(.mock())
+        interactor.state = .engaged(nil)
+        await waitUntil { releasedViewModel == nil }
+
+        XCTAssertNil(releasedViewModel)
+        XCTAssertEqual(sentMessageIds.value, [])
+        withExtendedLifetime(openDialogs) {}
+    }
+
     @MainActor
     func test_startSubscribesToNetworkReachabilityChanges() async {
         let previousNetworkMonitor = DependencyContainer.current.widgets.networkMonitor

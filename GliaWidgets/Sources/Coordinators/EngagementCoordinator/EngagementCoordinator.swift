@@ -56,6 +56,7 @@ class EngagementCoordinator: SubFlowCoordinator, FlowCoordinator {
     let features: Features
     private let environment: Environment
     private var engagementRestorationState: () -> (EngagementRestorationState)
+    private weak var surveyViewController: UIViewController?
 
     init(
         interactor: Interactor,
@@ -330,7 +331,15 @@ extension EngagementCoordinator {
             }
         )
         self.gliaViewController?.removeBubbleWindow()
+        self.surveyViewController = viewController
         self.gliaPresenter.present(viewController, animated: true)
+    }
+
+    /// Closes an open survey. When the engagement was minimized, the survey is presented on the
+    /// host app's screen, so closing the Glia screen does not close it.
+    func dismissSurvey() {
+        surveyViewController?.presentingViewController?.dismiss(animated: false)
+        surveyViewController = nil
     }
 
     private func startChat(

@@ -30,6 +30,28 @@ class FileSystemStorageTests: XCTestCase {
         XCTAssertNil(fileAttribs)
     }
 
+    func test_removeAllDataDeletesEntriesButKeepsRoot() throws {
+        let caches = Foundation.FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? Foundation.FileManager.default.removeItem(at: caches) }
+        var fileManager = FoundationBased.FileManager.live
+        fileManager.urlsForDirectoryInDomainMask = { _, _ in [caches] }
+        let directory = FileSystemStorage.Directory.caches(fileManager)
+        let storage = FileSystemStorage(
+            directory: directory,
+            environment: .init(fileManager: fileManager, data: .live, date: Date.init)
+        )
+        let photo = directory.url.appendingPathComponent("photo.jpg")
+        try Data("photo".utf8).write(to: photo)
+        let attachmentFolder = directory.url.appendingPathComponent("file-id", isDirectory: true)
+        try Foundation.FileManager.default.createDirectory(at: attachmentFolder, withIntermediateDirectories: true)
+        try Data("file".utf8).write(to: attachmentFolder.appendingPathComponent("file.pdf"))
+        XCTAssertTrue(storage.hasData(for: "file-id/file.pdf"))
+
+        FileSystemStorage.removeAllData(in: directory, fileManager: fileManager)
+
+        XCTAssertEqual(try Foundation.FileManager.default.contentsOfDirectory(atPath: directory.url.path), [])
+    }
+
     func test_deinit_deletesFilesIfExpired() {
         var fileManager = FoundationBased.FileManager.failing
         let expectedDirUrl = URL.attachmentsTestRoot

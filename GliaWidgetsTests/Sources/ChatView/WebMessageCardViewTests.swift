@@ -110,6 +110,27 @@ final class WebMessageCardViewTests: XCTestCase {
 
         wait(for: [mobileActionCalled], timeout: Self.webViewTimeout)
     }
+
+    /// A card that outlives its screen keeps the whole chat of the previous visitor alive.
+    func test_cardAndItsDelegateAreReleased() {
+        weak var releasedView: WebMessageCardView?
+        weak var releasedDelegate: DelegateMock?
+
+        autoreleasepool {
+            let view = WebMessageCardView(
+                policyProvider: .customResponseCard,
+                message: .init(chatMessage: .mock()),
+                metadata: .init(html: "<html><body></body></html>")
+            )
+            let delegate = DelegateMock()
+            view.delegate = delegate
+            releasedView = view
+            releasedDelegate = delegate
+        }
+
+        XCTAssertNil(releasedDelegate)
+        XCTAssertNil(releasedView)
+    }
 }
 
 private extension WebMessageCardViewTests {

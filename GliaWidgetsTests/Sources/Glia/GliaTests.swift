@@ -893,6 +893,9 @@ final class GliaTests: XCTestCase {
         let authentication = CoreSdkClient.Authentication(deauthenticateWithCallback: { _, callback in
             callback(.success(()))
         })
+        gliaEnv.fileManager.urlsForDirectoryInDomainMask = { _, _ in [.mock] }
+        gliaEnv.fileManager.contentsOfDirectoryAtPath = { _ in [] }
+        gliaEnv.imageViewCache.removeAll = {}
         gliaEnv.coreSdk.authentication = { _ in authentication }
         gliaEnv.coreSdk.requestEngagedOperator = { [] }
         gliaEnv.gcd.mainQueue.async = { $0() }

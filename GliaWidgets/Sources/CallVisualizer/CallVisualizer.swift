@@ -90,9 +90,7 @@ public final class CallVisualizer {
             methodName: "hideVisitorCodeViewController"
         )
         environment.log.prefixed(Self.self).info("Hide Visitor Code Dialog")
-        pendingVisitorCodeAlertTask?.cancel()
-        pendingVisitorCodeAlertTask = nil
-        coordinator.closeVisitorCode(event: .closeRequested)
+        closeVisitorCodeDialog()
     }
 
     /// Show VisitorCode embedded view for current Visitor.
@@ -164,6 +162,21 @@ extension CallVisualizer {
         }
     }
 
+    func closeVisitorCodeDialog() {
+        pendingVisitorCodeAlertTask?.cancel()
+        pendingVisitorCodeAlertTask = nil
+        coordinator.closeVisitorCode(event: .closeRequested)
+    }
+
+    /// Closes the video screen, bubble and snack bar without reporting `.ended` to the integrator.
+    func closeScreens() {
+        environment.gcd.mainQueue.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.coordinator.end()
+            }
+        }
+    }
+
     @MainActor
     private func endSessionOnMain() {
         coordinator.end()
@@ -225,10 +238,14 @@ extension CallVisualizer {
             case let .upgradeOffer(offer, answer):
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    let operators = await self.engagedOperatorNamesForUpgradeOffer()
+                    // The visitor may have been logged out while the names were being requested.
+                    guard let engagement = self.environment.getCurrentEngagement(),
+                          engagement.source == .callVisualizer else { return }
                     self.environment.alertManager.present(
                         in: .global,
                         as: .mediaUpgrade(
-                            operators: await self.engagedOperatorNamesForUpgradeOffer(),
+                            operators: operators,
                             offer: offer,
                             accepted: { [weak self] in
                                 self?.handleAcceptedUpgrade()

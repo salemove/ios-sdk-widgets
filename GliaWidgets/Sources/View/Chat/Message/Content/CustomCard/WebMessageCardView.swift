@@ -103,7 +103,7 @@ final class WebMessageCardView: UIView {
 
         config.userContentController.addUserScript(responseOptionScript)
         config.userContentController.addUserScript(mobileOptionScript)
-        config.userContentController.add(self, name: .gliaDomain)
+        config.userContentController.add(WeakScriptMessageHandler(self), name: .gliaDomain)
         return WKWebView(
             frame: .zero,
             configuration: config
@@ -115,7 +115,7 @@ final class WebMessageCardView: UIView {
     private let metadata: HtmlMetadata
     private var heightConstraint: NSLayoutConstraint?
 
-    var delegate: WebMessageCardViewDelegate?
+    weak var delegate: WebMessageCardViewDelegate?
 
     init(
         policyProvider: WKNavigationPolicyProvider,
@@ -211,6 +211,23 @@ extension WebMessageCardView: WKScriptMessageHandler {
         case .cardOption:
             handleResponseOption(components)
         }
+    }
+}
+
+/// `WKUserContentController` retains its message handlers. Adding the card itself would keep the
+/// card, and through it the visitor's chat, alive after the screen is closed.
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var handler: WKScriptMessageHandler?
+
+    init(_ handler: WKScriptMessageHandler) {
+        self.handler = handler
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        handler?.userContentController(userContentController, didReceive: message)
     }
 }
 

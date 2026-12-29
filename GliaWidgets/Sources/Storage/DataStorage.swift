@@ -29,5 +29,14 @@ extension DataStorage {
     }
 }
 
+extension FileSystemStorage {
+    /// Runs after the writes that are already queued, so these are deleted too.
+    static func removeAllDataInBackground(in directory: Directory, fileManager: FoundationBased.FileManager) {
+        storageQueue.async {
+            removeAllData(in: directory, fileManager: fileManager)
+        }
+    }
+}
+
 // Serialize attachment writes while keeping blocking file I/O off UI and Swift task executors.
 private let storageQueue = DispatchQueue(label: "com.glia.widgets.attachment-storage", qos: .utility)
