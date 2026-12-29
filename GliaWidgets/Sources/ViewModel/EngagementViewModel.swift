@@ -129,7 +129,7 @@ class EngagementViewModel: CommonEngagementModel {
         } catch {
             engagementAction?(.showAlert(.error(
                 error: error,
-                dismissed: endSession
+                dismissed: { [weak self] in await self?.endSession() }
             )))
         }
     }
@@ -194,13 +194,15 @@ class EngagementViewModel: CommonEngagementModel {
 
 // MARK: - Private
 private extension EngagementViewModel {
+    // Dialogs can outlive the screen, so they must not keep the view model alive: it would stay
+    // subscribed to the interactor and act on the next visitor's engagement.
     @MainActor
     private func closeTapped() async {
         switch interactor.state {
         case .enqueueing, .enqueued:
-            engagementAction?(.showAlert(.leaveQueue(confirmed: endSession)))
+            engagementAction?(.showAlert(.leaveQueue(confirmed: { [weak self] in await self?.endSession() })))
         case .engaged where interactor.currentEngagement?.isTransferredSecureConversation == false:
-            engagementAction?(.showAlert(.endEngagement(confirmed: endSession)))
+            engagementAction?(.showAlert(.endEngagement(confirmed: { [weak self] in await self?.endSession() })))
         default:
             await endSession()
         }

@@ -21,7 +21,7 @@ extension ChatViewModel {
 
         case .ended(.byOperator):
             func handleOperatorEndedEngagement() {
-                engagementAction?(.showAlert(.operatorEndedEngagement(action: endSession)))
+                engagementAction?(.showAlert(.operatorEndedEngagement(action: { [weak self] in await self?.endSession() })))
             }
 
             // When operator ends engagement, `endedEngagement` supposed to be
