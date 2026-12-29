@@ -182,7 +182,7 @@ extension Glia {
                 receiveCompletion: { _ in action() },
                 receiveValue: { _ in }
             )
-            .store(in: &cancelBag)
+            .store(in: &visitorCancelBag)
     }
 
     func startRootCoordinator(

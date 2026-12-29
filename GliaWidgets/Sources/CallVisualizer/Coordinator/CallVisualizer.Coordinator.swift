@@ -26,7 +26,7 @@ extension CallVisualizer {
 
         // MARK: - Private
         private(set) var visitorCodeCoordinator: VisitorCodeCoordinator?
-        private var videoCallCoordinator: VideoCallCoordinator?
+        private(set) var videoCallCoordinator: VideoCallCoordinator?
         private var interactorSubscription: AnyCancellable?
         private(set) var activeInteractor: Interactor?
         private var state: State

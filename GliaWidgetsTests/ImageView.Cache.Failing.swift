@@ -8,6 +8,9 @@ extension ImageView.Cache {
         getImageForKey: { _ in
             fail("\(Self.self).getImageForKey")
             return nil
+        },
+        removeAll: {
+            fail("\(Self.self).removeAll")
         }
     )
 }

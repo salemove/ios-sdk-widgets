@@ -416,6 +416,34 @@ class EngagementCoordinatorSurveyTests: XCTestCase {
         coordinator.end(surveyPresentation: .presentSurvey)
         XCTAssertEqual(messages, ["Show Unexpected error Dialog"])
     }
+
+    func test_dismissSurveyClosesSurveyShownOverHostApp() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let survey = try CoreSdkClient.Survey.mock()
+        let engagement = CoreSdkClient.Engagement.mock(
+            fetchSurvey: { _, completion in completion(.success(survey)) },
+            actionOnEnd: .showSurvey
+        )
+        var coreSdkClient = CoreSdkClient.mock
+        coreSdkClient.getCurrentEngagement = { engagement }
+        let interactor = makeInteractor(coreSdk: coreSdkClient)
+        interactor.onEngagementChanged(engagement)
+        interactor.end(with: .operatorHungUp)
+        var environment = EngagementCoordinator.Environment.mock()
+        environment.uiApplication.windows = { [window] }
+        let coordinator = EngagementCoordinator.mock(interactor: interactor, environment: environment)
+        coordinator.end(surveyPresentation: .presentSurvey)
+        await waitUntil { host.presentedViewController is Survey.ViewController }
+
+        coordinator.dismissSurvey()
+
+        await waitUntil { host.presentedViewController == nil }
+    }
 }
 
 private extension EngagementCoordinatorSurveyTests {

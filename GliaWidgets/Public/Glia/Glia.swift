@@ -179,7 +179,10 @@ public class Glia {
     // The SDK is configured once per application lifetime. `configuration` is
     // erased while Core is being configured, so a separate flag covers that window.
     private var isConfiguring = false
-    var cancelBag = Set<AnyCancellable>()
+    // Work that waits on behalf of the current visitor. Cancelled when the visitor is logged out.
+    var visitorCancelBag = Set<AnyCancellable>()
+    // Changes on logout, for delayed work that can't be cancelled.
+    var visitorSessionID = UUID()
 
     // Indicates whether at least one of two conditions is correct:
     // - pending secure conversation exists;
@@ -253,7 +256,7 @@ public class Glia {
                     let engagementLauncher = try? self.getEngagementLauncher(queueId: senderQueueId)
                     try? engagementLauncher?.startSecureMessaging(initialScreen: .chatTranscript)
                 }
-                .store(in: &cancelBag)
+                .store(in: &visitorCancelBag)
         }
     }
 
@@ -420,9 +423,9 @@ public class Glia {
 
     /// Clears everything the SDK knows about the current visitor and starts over with a new anonymous one.
     ///
-    /// Leaves the queue or ends the ongoing engagement and closes its UI without a survey,
-    /// de-authenticates the visitor, unsubscribes them from Secure Conversations push
-    /// notifications and clears the visitor session.
+    /// Leaves the queue or ends the ongoing engagement without a survey, closes all open SDK
+    /// screens, deletes unsent messages and stored attachments, de-authenticates the visitor,
+    /// unsubscribes them from Secure Conversations push notifications and clears the visitor session.
     ///
     /// The visitor is forgotten locally before the method returns, whatever the network state.
     /// Leaving the queue, ending the engagement and the push notification unsubscribe are then
@@ -445,7 +448,7 @@ public class Glia {
         // Core must drop the engagement first: closing the UI while Core still holds it
         // restores the engagement as a bubble.
         environment.coreSdk.clearSession(true)
-        closeEngagementUI(endedCallVisualizerEngagement: endedCallVisualizerEngagement)
+        clearVisitorUIAndData(endedCallVisualizerEngagement: endedCallVisualizerEngagement)
         // Call Visualizer reports `.ended` itself when its session ends.
         if hadOngoingInteraction, !endedCallVisualizerEngagement {
             onEvent?(.ended)

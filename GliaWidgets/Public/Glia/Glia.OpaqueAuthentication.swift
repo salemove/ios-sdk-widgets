@@ -74,6 +74,9 @@ public extension Glia.Authentication {
 
     /// Deauthenticates the current visitor.
     ///
+    /// On success, closes all open SDK screens and deletes unsent messages and stored attachments.
+    /// When it fails, the visitor stays authenticated and the screens stay open.
+    ///
     /// - Parameter shouldStopPushNotifications: Indicates whether Push
     ///   Notifications should be stopped after deauthentication.
     /// - Throws: `Glia.Authentication.Error` when deauthentication fails.
@@ -216,14 +219,14 @@ extension Glia {
             },
             deauthenticateWithCallback: { [weak self] shouldStopPushNotifications, callback in
                 self?.loggerPhase.logger.prefixed(Self.self).info("Unauthenticate")
+                // Core drops the engagement before it reports the result.
+                let hadCallVisualizerEngagement = self?.environment.coreSdk
+                    .getNonTransferredSecureConversationEngagement()
+                    .map { $0.source == .callVisualizer } ?? false
                 auth.deauthenticate(shouldStopPushNotifications: shouldStopPushNotifications) { result in
-                    switch result {
-                    case .success:
-                        self?.closeEngagementUI()
-                    case .failure:
-                        self?.engagementRestorationState = .none
-                    }
-                    callback(result.mapError(Glia.Authentication.Error.init))
+                    let result = result.mapError(Glia.Authentication.Error.init)
+                    self?.handleDeauthenticationResult(result, hadCallVisualizerEngagement: hadCallVisualizerEngagement)
+                    callback(result)
                 }
             },
             isAuthenticatedClosure: {
@@ -240,6 +243,22 @@ extension Glia {
             environment: .create(with: loggerPhase.logger),
             storeTokenExpiredHandler: auth.setTokenExpiredHandler
         )
+    }
+
+    private func handleDeauthenticationResult(
+        _ result: Result<Void, Glia.Authentication.Error>,
+        hadCallVisualizerEngagement: Bool
+    ) {
+        switch result {
+        case .success:
+            clearVisitorUIAndData()
+            // `.ended` is not reported: the visitor logged out, the operator did not end the engagement.
+            if hadCallVisualizerEngagement {
+                callVisualizer.closeScreens()
+            }
+        case .failure:
+            engagementRestorationState = .none
+        }
     }
 
     private func handleAuthenticationResult(
@@ -312,6 +331,7 @@ extension Glia {
         }
 
         var handled = false
+        let sessionID = visitorSessionID
 
         interactor.$currentEngagement
             .receive(on: DispatchQueue.main)
@@ -341,11 +361,11 @@ extension Glia {
                 rootCoordinator?.gliaViewController?.minimize(animated: false)
                 engagementRestorationState = .restored
             }
-            .store(in: &cancelBag)
+            .store(in: &visitorCancelBag)
 
         // Fallback: if no restarted engagement arrives within 20 seconds, give up
         environment.gcd.mainQueue.asyncAfterDeadline(.now() + .seconds(20)) { [weak self] in
-            guard let self, !handled else { return }
+            guard let self, !handled, visitorSessionID == sessionID else { return }
             handled = true
             closeRootCoordinator()
             engagementRestorationState = .restored
@@ -383,6 +403,9 @@ extension Glia.Authentication {
     }
 
     /// Deauthenticate Visitor.
+    ///
+    /// On success, closes all open SDK screens and deletes unsent messages and stored attachments.
+    /// When it fails, the visitor stays authenticated and the screens stay open.
     ///
     /// - Parameters:
     ///   - shouldStopPushNotifications: Boolean that indicates whether to stop Push Notifications after deauthentication or not.
