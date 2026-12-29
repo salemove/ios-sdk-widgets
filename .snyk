@@ -33,4 +33,11 @@ ignore:
         reason: Transitive dependency of build tooling (jazzy); no supported fix available
         expires: 2026-12-16T00:00:00.000Z
         created: 2026-11-16T00:00:00.000Z
+  SNYK-RUBY-ACTIVESUPPORT-22839999:
+    - '*':
+        reason: >-
+          Fixed only in activesupport 8, and jazzy and cocoapods-core require a version below 8.
+          Documentation tooling only, and no other build gem calls the vulnerable safe_constantize.
+        expires: 2027-01-28T00:00:00.000Z
+        created: 2026-12-29T00:00:00.000Z
 patch: {}
